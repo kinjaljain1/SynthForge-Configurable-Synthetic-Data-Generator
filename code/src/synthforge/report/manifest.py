@@ -54,7 +54,7 @@ def manifest(inp: ReportInput, report: dict[str, Any], files: list[OutputFile], 
     t = tally(inp)
     expected_bad: dict[str, set[int]] = {}
     for entity, position, check in t.expected:
-        if check not in FLAG_CHECKS:
+        if check not in FLAG_CHECKS and (entity, position, check) not in t.batch:   # a stream batch is no row
             expected_bad.setdefault(entity, set()).add(position)
     return {
         "manifest_version": MANIFEST_VERSION,

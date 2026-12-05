@@ -11,7 +11,12 @@
     array, object      items (distinct allowed values for categories) / nested fields, recursively
 
 Optional fields are left empty now and then (null_rate, 10% unless the config's weights
-already include "" for empty). Keys, foreign keys and rules are handled by the builder.
+already include "" for empty); an array whose length has a distribution ("tags.count") is
+never empty for that reason. Keys, foreign keys and rules are handled by the builder.
+
+Dealt values: `dealt` maps a field path ("event_type", "location.country_code", or
+"tags.count" for an array's length) to the value each row index gets. The event-stream
+generator fills it with exact weighted counts (distributions.deal); a dealt value is used as is.
 """
 from __future__ import annotations
 
@@ -39,6 +44,7 @@ class ValueMaker:
         self.config = config
         self.streams = streams
         self.null_rate = float(config.raw.get("optional_field_null_rate", DEFAULT_NULL_RATE))
+        self.dealt: dict[str, dict[int, Any]] = {}       # path -> row index -> value (exact weighted counts)
 
     # ---- entry point ---------------------------------------------------------------------
     def value(self, entity: str, field: FieldSpec, row: dict[str, Any], index: int,
@@ -47,9 +53,13 @@ class ValueMaker:
         path = path or field.name
         if path in self.config.fixed_values:
             return self._typed_fixed(field, self.config.fixed_values[path])
+        if index in self.dealt.get(path, {}) and field.type not in ("array", "object"):
+            choice = self.dealt[path][index]
+            return None if choice == "" else self._typed_fixed(field, choice)
         spec = self.config.distribution(entity, path)
         rng = self.streams.get(entity, path)
-        if allow_null and not field.required and spec is None and rng.random() < self.null_rate:
+        sized = field.type == "array" and self.config.distribution(entity, f"{path}.count") is not None
+        if allow_null and not field.required and spec is None and not sized and rng.random() < self.null_rate:
             return None
         for _ in range(20):
             value = self._make(entity, field, row, index, path, spec, rng)
@@ -63,6 +73,15 @@ class ValueMaker:
             return None if choice == "" else self._typed_fixed(field, choice)
         maker = getattr(self, f"_{field.type}")
         return maker(entity=entity, field=field, row=row, index=index, path=path, spec=spec or {}, rng=rng)
+
+    def with_spec(self, entity: str, field: FieldSpec, row: dict[str, Any], index: int, spec: dict[str, Any],
+                  rng, path: str | None = None) -> Any:
+        """A value drawn from the given distribution instead of the config's (a distribution shift)."""
+        return self._make(entity, field, row, index, path or field.name, spec, rng)
+
+    def typed_value(self, field: FieldSpec, value: Any) -> Any:
+        """A value written in the config (a weight key, a fixed value) in the field's type."""
+        return self._typed_fixed(field, value)
 
     # ---- numbers -------------------------------------------------------------------------
     def _integer(self, field, spec, rng, index, **_) -> int:
@@ -170,7 +189,9 @@ class ValueMaker:
         low = field.min_items or 0
         high = field.max_items if field.max_items is not None else low + 3
         count_spec = self.config.distribution(entity, f"{path}.count")
-        if count_spec and count_spec.get("type") == "weighted":
+        if index in self.dealt.get(f"{path}.count", {}):
+            count = int(self.dealt[f"{path}.count"][index])
+        elif count_spec and count_spec.get("type") == "weighted":
             count = int(dist.weighted(rng, count_spec["weights"]))
         else:
             count = rng.randint(low, high)

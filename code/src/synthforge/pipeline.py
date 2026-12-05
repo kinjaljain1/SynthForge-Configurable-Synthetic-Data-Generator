@@ -18,6 +18,13 @@
 
 In api mode the row counts come from the config's api block (valid cases plus one case per
 defect), and each defect rule only changes rows of its own group of cases.
+
+In pipeline mode (an event stream, the organisers' P03) the rows are events in batches
+(synthforge.generator.stream); step 4 applies the config's stream defects by batch target
+(synthforge.mutation.stream); the checks add late arrival, schema conformance and the batch
+checks (synthforge.validator.stream_checks); step 5 writes one JSON Lines file per delivered
+batch and the checkpoint log, reads them back and checks them again; the quality report gets
+batch_findings.
 """
 from __future__ import annotations
 
@@ -29,13 +36,18 @@ from .api import ApiCases, echo_requests, order_ledger, plan_cases, write_api
 from .canonical import CanonicalSchema
 from .converters import convert_file
 from .dataset import Dataset
+from .dataset.stream import Stream, StreamSettings, read_stream
 from .engines import EngineResult, OutputFile, WriteOptions, write_formats
+from .engines.stream_writer import write_stream
 from .generator import ConfigError, GenerationConfig, GenerationError, generate
+from .generator.stream import generate_stream
 from .mutation import MutationResult, PlanError, Reconciliation, mutate, reconcile, write_ledger
+from .mutation.stream import mutate_stream
 from .profiles import Profile, apply_to_config, load_profile
 from .report import ReportInput, Reports, Source, requested_volume, write_reports
 from .validator import ValidationReport, validate
 from .validator.anomaly_checks import AnomalyFlags, anomaly_flags
+from .validator.stream_checks import validate_stream
 
 
 @dataclass
@@ -50,6 +62,7 @@ class Made:
     anomalies: AnomalyFlags = field(default_factory=AnomalyFlags)    # rows the config's anomaly checks flag
     settings_from_profile: list[str] = field(default_factory=list)
     api: ApiCases | None = None           # api mode: the cases (single requests, batch items, responses)
+    stream: Stream | None = None          # pipeline mode: the changed stream (batches, files, versions)
 
     @property
     def dataset(self) -> Dataset:
@@ -68,6 +81,8 @@ def make(schema: CanonicalSchema, config: GenerationConfig, profile: Profile | N
     """Generate, validate (must be 0 findings), mutate, and check the ledger against the validator."""
     profile = profile or load_profile(config.raw, config_path)
     settings = apply_to_config(profile, config.raw)
+    if config.mode == "pipeline":
+        return _make_stream(schema, config, profile, settings, config_path)
 
     cases = plan_cases(schema, config) if config.mode == "api" else None
     if cases is None:
@@ -79,13 +94,7 @@ def make(schema: CanonicalSchema, config: GenerationConfig, profile: Profile | N
     if not report.ok:
         raise GenerationError(f"the generated rows are not valid ({report.summary()}):\n{_first(report)}")
 
-    try:
-        mutation = mutate(clean, config, profile, cases.scope if cases else None)
-    except PlanError as exc:
-        if config.mode != "pipeline":
-            raise
-        raise PlanError(f"{exc}\n(this config is in pipeline mode; step 4 handles dataset and api mode so far: "
-                        "event-stream defects are not done yet)") from None
+    mutation = mutate(clean, config, profile, cases.scope if cases else None)
     if cases is not None:
         mutation.ledger = order_ledger(mutation.ledger, cases)
     final = validate(mutation.dataset)
@@ -94,6 +103,70 @@ def make(schema: CanonicalSchema, config: GenerationConfig, profile: Profile | N
         raise GenerationError(f"the changed rows don't match the ledger: {reconciliation.summary()}\n{_first(final)}")
     anomalies = anomaly_flags(mutation.dataset, config.raw.get("anomaly_checks"), final.findings)
     return Made(config, report, profile, mutation, final, reconciliation, anomalies, settings, cases)
+
+
+def _make_stream(schema: CanonicalSchema, config: GenerationConfig, profile: Profile, applied: list[str],
+                 config_path: str | Path | None) -> Made:
+    """make() for an event stream: the valid batches, checked (0 findings), the stream defects, checked again."""
+    settings = StreamSettings.from_config(config.raw, schema)
+    clean = generate_stream(schema, config, settings)
+    report = validate_stream(clean, config)
+    if not report.ok:
+        raise GenerationError(f"the generated events are not valid ({report.summary()}):\n{_first(report)}")
+    mutation = mutate_stream(clean, config, profile, _drift_schemas(config, config_path))
+    final = validate_stream(mutation.stream)
+    reconciliation = reconcile(mutation.ledger, final.findings)
+    if not reconciliation.ok:
+        raise GenerationError(f"the changed events don't match the ledger: {reconciliation.summary()}\n{_first(final)}")
+    flags = [f for f in final.findings if f.is_flag]
+    outliers = [c.get("check") for c in config.raw.get("anomaly_checks") or [] if c.get("check") == "outlier"]
+    anomalies = AnomalyFlags(flags=flags, not_run=[f"{c}: not run in pipeline mode" for c in outliers])
+    return Made(config, report, profile, mutation, final, reconciliation, anomalies, applied, stream=mutation.stream)
+
+
+def _drift_schemas(config: GenerationConfig, config_path: str | Path | None) -> dict[str, CanonicalSchema]:
+    """Each SCHEMA_DRIFT rule's params.to_schema, read: looked up like the config's own schema."""
+    found: dict[str, CanonicalSchema] = {}
+    for item in config.raw.get("defects") or []:
+        name = (item.get("params") or {}).get("to_schema") if isinstance(item, dict) else None
+        if name and item.get("defect_id") == "SCHEMA_DRIFT" and name not in found:
+            found[name] = convert_file(_find_file(str(name), config_path)).schema
+    return found
+
+
+def _find_file(relative: str, config_path: str | Path | None) -> Path:
+    config_dir = Path(config_path).resolve().parent if config_path else Path.cwd()
+    for base in [Path.cwd(), config_dir, *config_dir.parents]:
+        if (base / relative).is_file():
+            return base / relative
+    raise FileNotFoundError(f"{relative} not found next to the config or above it")
+
+
+def _write_stream(made: Made, schema: CanonicalSchema, data_dir: Path, formats: list[str] | None) -> EngineResult:
+    """The batches and the checkpoint log; then read back from disk, they must give the same findings."""
+    other = [f for f in formats or made.config.formats or [] if f != "jsonl"]
+    if other:
+        raise ConfigError(f"pipeline mode writes JSON Lines batches (jsonl), not {', '.join(other)}")
+    written = write_stream(made.stream, data_dir)
+    back = validate_stream(read_stream(data_dir, schema, made.stream.settings, made.stream.versions))
+    key = lambda f: (f.entity, f.position or f.ref, f.check)    # noqa: E731
+    if sorted(map(key, back.findings), key=str) != sorted(map(key, made.final_validation.findings), key=str):
+        raise GenerationError("the written batches, read back, don't give the findings the stream had in memory")
+    return written
+
+
+def _stream_volume(made: Made) -> dict[str, str]:
+    s = made.stream.settings
+    size = s.events_per_batch if isinstance(s.events_per_batch, int) else \
+        f"{s.events_per_batch['min']}-{s.events_per_batch['max']}"
+    return {s.stream: f"{s.batches} batches x {size} events"}
+
+
+def _batch_findings(made: Made) -> dict[str, list]:
+    """The checks on whole batches (pipeline mode), as the organisers' P03 report lists them."""
+    return {"batch_findings": [{"check": f.check, "ref": f.ref, "class": "flag" if f.is_flag else "fail",
+                                "detail": f.message}
+                               for f in made.final_validation.findings if f.ref and not f.position]}
 
 
 def run(schema: CanonicalSchema, config: GenerationConfig, out_dir: str | Path,
@@ -108,7 +181,10 @@ def run(schema: CanonicalSchema, config: GenerationConfig, out_dir: str | Path,
     ledger_path = out / "anomaly_ledger.csv"
     pack = pack_id or made.config.config_id or schema.schema_id
     ledger = made.mutation.ledger
-    if made.api is None:
+    if made.stream is not None:
+        write_ledger(ledger, ledger_path, pack)
+        written = _write_stream(made, schema, out / "data", formats)
+    elif made.api is None:
         write_ledger(ledger, ledger_path, pack)
         written = write_formats(made.dataset, formats or made.config.formats or "all", WriteOptions(out / "data"))
     else:
@@ -121,9 +197,12 @@ def run(schema: CanonicalSchema, config: GenerationConfig, out_dir: str | Path,
     inputs = ReportInput(
         pack_id=pack, schema=schema, config=made.config, profile=made.profile,
         records={e.name: made.dataset.count(e.name) or 0 for e in made.dataset.entities()},
-        ledger=ledger, allocation=made.mutation.allocation, findings=made.final_validation.findings,
+        ledger=ledger, allocation=made.mutation.allocation,
+        findings=[f for f in made.final_validation.findings if not f.is_flag],
         anomalies=made.anomalies, outputs=written.files, root=root,
-        volume_requested=made.api.requested() if made.api else requested_volume(schema, made.config))
+        volume_requested=(made.api.requested() if made.api else _stream_volume(made) if made.stream
+                          else requested_volume(schema, made.config)),
+        extra=_batch_findings(made) if made.stream else {})
     config_source = Source.of(Path(config_path), _label(Path(config_path), root)) if config_path else Source(None, None)
     schema_source = Source.of(schema_file.path, schema_file.label) if schema_file else Source(None, None)
     reports = write_reports(inputs, out, OutputFile(ledger_path, "csv", "ledger", len(ledger)), config_source,

@@ -33,6 +33,7 @@ as JSON files (the organisers' sample packs), which is how we test them.
 | `synthforge/validator/` | Checks rows against the schema and the config, with the organisers' check names |
 | `synthforge/profiles.py` | The nine generation profiles (valid, mixed_quality, negative, boundary, ...) |
 | `synthforge/mutation/` | **Step 4.** Defects, anomalies and boundary values, the anomaly ledger, and its reconciliation |
+| `synthforge/dataset/stream.py`, `generator/stream.py`, `mutation/stream.py`, `validator/stream_checks.py`, `engines/stream_writer.py` | **Pipeline mode.** The event stream and its batches, made, changed, checked and written |
 | `synthforge/api/` | **API mode.** The cases from the config's `api` block, and the request, response, batch and answer-sheet files |
 | `synthforge/report/` | The quality report (JSON and Markdown) and the manifest, with every written file read back |
 | `synthforge/pipeline.py` | One run: generate, validate (must be 0 findings), mutate, check again against the ledger, write, report |
@@ -93,8 +94,8 @@ then validated against the schema and matched with the ledger: every bad entry m
 at its row and with its check, and nothing else; otherwise the run stops. For P05 (fixed
 volume) the findings equal the organisers' expected results check for check; for P02 they
 differ only where the random row counts differ. A nested field is targeted by its dotted path
-(`vehicle.model_year`) and reported at that path. Event-stream defects (pipeline mode) are not
-done yet; such configs stop with a message saying so.
+(`vehicle.model_year`) and reported at that path. Event-stream defects are done by batch, in
+pipeline mode (below).
 
 ## API mode (P04)
 
@@ -125,6 +126,57 @@ error path included, or the run stops. The ledger names each case by its id. For
 equals the organisers' `expected_results.json` check for check: 28 requests and 4 response bodies,
 15 and 2 invalid, 17 findings.
 
+## Pipeline mode (P03)
+
+A config with `"mode": "pipeline"` describes one event stream delivered in batches. Its `pipeline`
+block sets them, with the organisers' conventions (How_To_Use_Data.md, Part C):
+
+| Setting | What it does |
+| --- | --- |
+| `start`, `batches`, `batch_minutes` | Batch n is the window from start + n × batch_minutes; P03 has 12 hourly batches |
+| `events_per_batch`, `events_minute_window` | Events in each batch (a number, or `{"min", "max"}`), their event times spread over those minutes of the window |
+| `shipments` (a number named after a field) | That many `shipment_id` values; each one's events get `sequence_no` 1, 2, 3 in event-time order |
+| `distributions.ingest_delay_seconds` | `ingest_time` = `event_time` + this delay |
+| `checkpoint_start` | Batch n's checkpoint is `CP-` and checkpoint_start + n in six digits (`CP-000101`) |
+| `allowed_lateness_minutes` | An event ingested later than this after its event time fails `late_arrival` |
+| `partitioning`, `checkpoint_log` | Where each batch and the checkpoint log go |
+
+Weighted fields get exact counts over the stream: rows × weight / total, largest remainder (a tie
+goes to the value listed first), dealt over the events in a seeded order. P03's 480 events hold
+exactly 216 `IN_TRANSIT` (45%), and `tags.count` does the same for array lengths (240 empty, 168
+with one tag, 72 with two). Dataset mode still draws weighted values one by one.
+
+The defects name their batches in `target`, and only after the valid stream has 0 findings:
+
+| Rule | Batches | What changes | Found by |
+| --- | --- | --- | --- |
+| `MISSING_BATCH` | `{"batch": 5}` | No file and no checkpoint line | `checkpoint_continuity` (fail) |
+| `SCHEMA_DRIFT` | `{"from_batch": 10}` | Every event rewritten in `params.to_schema`'s version (`weight_kg` → `weight_grams`) | `schema_conformance`, per event |
+| `VOLUME_SPIKE` | `{"batch": 7}` | `multiplier` × the batch's events | `volume_profile` (flag) |
+| `TIMESTAMP_GAP` | `{"batch": 8}` | No events in the batch's first `gap_minutes` | `timestamp_continuity` (flag) |
+| `DISTRIBUTION_SHIFT` | `{"batch": 3, "field": "weight_kg"}` | The field drawn from `params` (mean 24) | `distribution_drift` (flag) |
+| `DUPLICATE_RECORD` | `{"from_batches": [..], "to_batch": 4}` | Events re-delivered in batch 4 with a new `ingest_time` and checkpoint | `duplicate_record` (delivery fields aside) |
+| `LATE_OR_OUT_OF_ORDER_EVENT` | `{"from_batches": [..], "to_batch": 6}` | Events arrive in batch 6, past the allowed lateness | `late_arrival` |
+| field and rule defects | `{"field": .., "batches": [..]}` | `count` events of those batches, as in dataset mode | the field's check, `rule:R01` |
+
+The output, under `--out`, is the organisers' layout. Only `jsonl` is written; another format stops the run:
+
+| File | What it holds |
+| --- | --- |
+| `data/shipment_events/ingest_date=YYYY-MM-DD/hour=HH/part-00000.jsonl` | One file per delivered batch, events in arrival order, each in its schema version's field order |
+| `data/_checkpoints.jsonl` | One line per delivered batch: checkpoint, window, record count, file |
+| `anomaly_ledger.csv` | Event defects at `file:line`; batch defects with no position and the checkpoint as `record_ref` |
+| `quality_report.json` / `.md`, `manifest.json` | As in dataset mode, plus `batch_findings`: each batch check, its checkpoint, fail or flag |
+
+The written batches are read back and checked again: they must give the same findings as in
+memory, and every ledger entry must be found at its event or checkpoint, nothing else.
+
+For P03 the defect allocation, the 105 findings check by check (80 `schema_conformance`, 5
+`late_arrival`, 4 `duplicate_record`, ...), the 101 bad rows, the batch findings and the file
+layout all equal the organisers' `expected_results.json` and report. We write 564 events to their
+565: our batches hold exactly the config's 40 events, theirs 36–44 (FAQ Q9). Our validator, run
+on the organisers' own P03 files, finds exactly their 105 ledger entries.
+
 ## Quality report and manifest
 
 Every `generate` run ends with three files next to `anomaly_ledger.csv`, in the organisers' layout
@@ -139,7 +191,7 @@ Every `generate` run ends with three files next to `anomaly_ledger.csv`, in the 
 | --- | --- |
 | Expected | From the ledger: every bad entry at its row with its check, and every anomaly on a field that an `anomaly_checks` entry looks at |
 | Found | The validator's findings on the written rows, plus the flags of the config's `anomaly_checks` (IQR `outlier`, computed over rows with no failure) |
-| PASS | Nothing missed, nothing unexplained, every rule got all its rows, and every file reads back with the number of records written (SQL is loaded into an in-memory SQLite database) |
+| PASS | Nothing missed, nothing unexplained, and every file reads back with the number of records written (SQL is loaded into an in-memory SQLite database). A rule that got fewer rows than it asked for is listed in `summary.notes` and `defects_by_type` but doesn't fail the run, as in the organisers' samples |
 | Paths | Relative to the folder above the output folder: with `--out <pack>/output` they read `output/data/...` and `input/generation_config.json`, as in the samples |
 | Reruns | Every file the manifest hashes is byte-identical on a rerun (same config, seed and version). `generated_at` is only in the manifest; set `SOURCE_DATE_EPOCH` to fix it too |
 
@@ -178,6 +230,7 @@ python -m synthforge formats                                   # what we read an
 python -m synthforge convert my_schema.sql -o my_schema.canonical.json
 python -m synthforge generate my_generation_config.json --out output     # generate, validate, mutate, write, report
 python -m synthforge generate my_config.json --profile negative --out output   # another built-in profile
+python -m synthforge generate <P03 pack>/input --out <P03 pack>/output   # pipeline mode: batches, checkpoints, report
 python -m synthforge export my_schema.canonical.json my_rows/ --formats csv,parquet --out output/data
 python -m synthforge samples                                   # every organiser answer key, scored
 ```

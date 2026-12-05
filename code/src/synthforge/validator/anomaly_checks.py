@@ -18,10 +18,9 @@ from typing import Any
 
 from ..dataset import Dataset
 from ..dataset.values import to_decimal
-from .findings import Finding
+from .findings import FLAG_CHECKS, Finding
 
 DEFAULT_K = Decimal("1.5")
-FLAG_CHECKS = ("outlier", "volume_profile", "distribution_drift", "timestamp_continuity")
 
 
 @dataclass

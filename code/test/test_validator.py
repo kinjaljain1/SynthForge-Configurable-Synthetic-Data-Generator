@@ -98,3 +98,30 @@ NESTED = CanonicalSchema.from_dict({
 def test_nested_problems_are_reported_at_their_dotted_path(vehicle, check, path):
     report = validate(Dataset(NESTED, {"request": [{"ref": "R1", "vehicle": vehicle}]}))
     assert [(f.check, f.field) for f in report.findings] == [(check, path)]
+
+
+def test_a_derived_sum_is_judged_on_its_own_tables_only():
+    """Two runs must not share grouped children, even when Python reuses the first table's memory
+    address for the second (a cache keyed by id() once reported correct totals as wrong)."""
+    from decimal import Decimal
+    from synthforge.validator.rule_checks import broken_rule
+    schema = CanonicalSchema.from_dict({"schema_id": "s", "entities": [
+        {"name": "orders", "primary_key": ["id"], "fields": [
+            {"name": "id", "type": "integer"}, {"name": "total", "type": "decimal", "scale": 2}]},
+        {"name": "items", "primary_key": ["oid", "n"], "fields": [
+            {"name": "oid", "type": "integer"}, {"name": "n", "type": "integer"},
+            {"name": "amt", "type": "decimal", "scale": 2}]}],
+        "relationships": [{"relationship_id": "REL1", "parent": "orders", "parent_key": ["id"],
+                           "child": "items", "child_key": ["oid"]}],
+        "rules": [{"rule_id": "R1", "entity": "orders", "type": "derived_sum", "target": "total",
+                   "relationship": "REL1", "child_field": "amt"}]})
+    rule, order = schema.rules[0], {"id": 1, "total": Decimal("9.00")}
+    first = [{"oid": 1, "n": 1, "amt": Decimal("5.00")}]
+    assert broken_rule(rule, order, {}, schema, {"items": first}, {})
+    address = id(first)
+    del first
+    for _ in range(1000):                         # try to land a new table at the freed address
+        second = [{"oid": 1, "n": 1, "amt": Decimal("9.00")}]
+        if id(second) == address:
+            break
+    assert broken_rule(rule, order, {}, schema, {"items": second}, {}) is None

@@ -125,8 +125,9 @@ def derived_product(row, target: FieldSpec, operands: list[str]) -> None:
 
 # ---- helpers ----------------------------------------------------------------------------
 
-def value_satisfying(field: FieldSpec, op: str, other: Any, other_type: str, rng) -> Any:
-    """A value for field so that 'value op other' holds, close to other and inside the field's limits."""
+def value_satisfying(field: FieldSpec, op: str, other: Any, other_type: str, rng, near_seconds: int | None = None) -> Any:
+    """A value for field so that 'value op other' holds, close to other and inside the field's limits
+    (a timestamp within near_seconds of it: 3 days unless given)."""
     if field.type == "date":
         anchor = _day(other, other_type)
         if anchor is None:
@@ -138,7 +139,7 @@ def value_satisfying(field: FieldSpec, op: str, other: Any, other_type: str, rng
         anchor = _moment(other, other_type, op)
         if anchor is None:
             return None
-        low, high = _window(op, int(anchor.timestamp()), _NEAR_SECONDS, 1)
+        low, high = _window(op, int(anchor.timestamp()), near_seconds or _NEAR_SECONDS, 1)
         low, high = _clip(low, high, _seconds(field.min, True), _seconds(field.max, False))
         if low is None:
             return None
