@@ -4,6 +4,7 @@
     table_checks.py   duplicate_record, primary_key_unique, unique, referential_integrity, cardinality
     rule_checks.py    rule:Rxx for each schema rule
     config_checks.py  config:volume, config:date_range, config:distribution, config:fixed_value
+    anomaly_checks.py the config's anomaly_checks (IQR outliers): flags, not failures
     findings.py       Finding and ValidationReport
 
 Check names are the organisers' (How_To_Use_Data.md, Part C), and only root causes are reported.
