@@ -173,7 +173,7 @@ def test_the_wizard_is_the_main_page(client, path):
     first_js = sorted((src / "js").glob("*.js"))[0].read_text(encoding="utf-8").strip().splitlines()[0]
     assert first_js in page
     assert (src / "styles.css").read_text(encoding="utf-8").strip().splitlines()[0] in page
-    assert "1. Generation config" not in page                             # not the upload page
+    assert "<title>SynthForge · Upload and generate</title>" not in page   # not the old upload page
 
 
 def test_the_upload_page_moved_to_upload(client):
