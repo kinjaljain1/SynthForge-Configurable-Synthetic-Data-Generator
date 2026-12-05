@@ -1,9 +1,6 @@
-# [Project Name]
+# SynthForge
 
-> Replace this whole README with your own — keep the section headings below,
-> since a missing/placeholder README costs you points under the "Artifacts
-> completeness" evaluation category (see the FAQ in the help repo for what's
-> being scored, at a high level).
+Configurable synthetic data and test scenario generator (CodeItOn 2026, use case UC08, team T36).
 
 ## Table of Contents
 - [Problem](#problem)
@@ -15,15 +12,38 @@
 - [Team](#team)
 
 ## Problem
-Your team's use case is in [`USE_CASE.md`](USE_CASE.md) (assigned by the organisers); the problem statement PDF
-and its synthetic data arrive in [`docs/`](docs/) on Fri 4 Dec.
-What's the specific gap you're closing, and for whom?
+Teams that test ETL jobs, data pipelines, APIs and web forms need realistic test data with known good and bad
+records, but they cannot use production data. The full use case is in [`USE_CASE.md`](USE_CASE.md) and the
+official statement is [`docs/Use case/UC08_SynthForge_Problem_Statement.pdf`](docs/Use%20case/UC08_SynthForge_Problem_Statement.pdf).
 
 ## Solution
-What does your solution do? Who is it for? What's the core user flow?
+SynthForge turns a schema definition into a seeded, reproducible synthetic dataset, adds a planned mix of
+defects, anomalies and boundary values, checks the written files, and reports what it found against what it injected.
+
+- **Schema in:** SQL DDL, JSON Schema, OpenAPI, CSV + data dictionary, or canonical JSON. Every format is converted to one canonical schema.
+- **Generate:** volumes, seed, date range, locale and distributions come from `generation_config.json`. The same seed gives the same rows.
+- **Defects:** the chosen error profile (`profile.json`) sets the quality mix and the defect rules. Every injected change is recorded in `anomaly_ledger.csv`.
+- **Check and export:** the written files are validated, and a quality report (`quality_report.json` / `.md`) and `manifest.json` are produced. Run `python -m synthforge formats` for the full list of output formats.
+
+**Core user flow (the web app):** open the app and follow the six-step wizard: (1) schema, (2) relationships and
+rules, (3) generation configuration, (4) scenario builder (error profile), (5) preview and generate, (6) results and
+export. All inputs stay in the browser until step 5. After the user reviews them, **Generate Synthetic Dataset** sends
+the schema, `generation_config` and `profile` to the backend in **one** request, and step 6 shows the summary, quality
+report and downloads. Step 5 also lets you download `generation_config.json` and `profile.json` (the chosen error
+profile) on their own or together as a zip, and step 6 offers the exact copies that were sent for that dataset.
+
+The same pipeline is available from the command line (`python -m synthforge --help`).
 
 ## Architecture
 See the [workflow chart](artifacts/arch/) or download the [chart and explanation (PDF)](artifacts/arch/synthforge-architecture.pdf).
+
+| Part | Where |
+|---|---|
+| Wizard web app (no build step, plain HTML/CSS/JS) | [`code/frontend/`](code/frontend/) |
+| Backend (FastAPI) serving the wizard and the API | [`code/src/synthforge/server/`](code/src/synthforge/server/) |
+| Converters, generator, defect injection, validator, output engines, reports | [`code/src/synthforge/`](code/src/synthforge/) |
+| Tests | [`code/test/`](code/test/) |
+| API contract between the wizard and the backend | [`code/frontend/docs/API.md`](code/frontend/docs/API.md) |
 
 ## How to run
 ```bash
@@ -31,30 +51,74 @@ See the [workflow chart](artifacts/arch/) or download the [chart and explanation
 git clone <this-repo-url>
 cd <this-repo>
 
-# Build & run (Docker is the expected path: replace the placeholder Dockerfile at the repo root with your own)
-docker build -t my-submission .
-docker run --env-file .env -p 8080:8080 my-submission
+# Run locally (Python 3.11+ recommended)
+pip install -r code/requirements.txt
+cd code/src
+python -m synthforge serve                                  # http://127.0.0.1:8000
+python -m synthforge serve --host 0.0.0.0 --port 8080       # reachable from other machines
+```
+(Running from `code/src` puts the `synthforge` package on the path; the Docker image sets `PYTHONPATH=/app/code/src` instead.)
 
-# Or run tests locally
-cd code
-pip install -r requirements.txt   # or: npm install / mvn install / go build ...
-pytest                            # or your stack's test runner
+Open `http://<host>:<port>/` in a browser to get the wizard.
+
+```bash
+# Docker (runs as a non-root user, listens on 0.0.0.0:8080, health check on /health)
+docker build -t synthforge .
+docker run --rm --env-file .env.example -p 8080:8080 synthforge     # then open http://127.0.0.1:8080/
+docker run --rm --network=none synthforge python -m pytest -q       # the tests, offline
+```
+
+**Routes**
+
+| Route | What it is |
+|---|---|
+| `GET /` | The six-step wizard (main page) |
+| `GET /wizard` | The same wizard, kept for old links |
+| `GET /upload` | Simple upload page: upload `generation_config.json`, schema files and (if the config asks for defects) `profile.json`, then download a zip |
+| `GET /health` | Health check for containers and probes (200 JSON) |
+| `GET /api/v1/health` | Health check under the API prefix |
+| `POST /api/v1/generation-jobs` | Submit a generation job (the wizard's single request at step 5) |
+| `GET /api/v1/generation-jobs/{job_id}` | Job status, then summary, quality report and artifact list |
+| `GET /api/v1/generation-jobs/{job_id}/artifacts/{artifact_id}` | One output file |
+| `GET /api/v1/generation-jobs/{job_id}/bundle` | All output files as one zip |
+| `POST /api/v1/runs` | Upload page backend: multipart upload, runs the pipeline, returns a summary |
+| `GET /api/v1/runs/{run_id}` | Summary of an upload run |
+| `GET /api/v1/runs/{run_id}/download` | Everything an upload run wrote, as one zip |
+
+FastAPI also serves its interactive API docs at `/docs`.
+
+```bash
+# Command line
+cd code/src
+python -m synthforge formats                                # what we read and write
+python -m synthforge convert retail_orders.sql -o retail_orders.canonical.json
+python -m synthforge generate generation_config.json --out output
+
+# Tests (from the repo root)
+pip install -r code/requirements.txt
+python -m pytest -q
 ```
 
 ## Tech stack
-- **Frontend:**
-- **Backend:**
-- **Database:**
-- **Other (LLM/GenAI APIs, infra, etc.):**
+- **Frontend:** single-page app in plain HTML, CSS and JavaScript ([`code/frontend/`](code/frontend/)), no build tools or dependencies.
+- **Backend:** Python, FastAPI and Uvicorn; Pydantic for the canonical schema model; sqlglot for SQL DDL; PyYAML for OpenAPI.
+- **Database:** none. Jobs are kept in memory and output files are written to a working folder.
+- **Other (LLM/GenAI APIs, infra, etc.):** no LLM or external service. pyarrow and openpyxl for Parquet and Excel output; pytest and httpx for tests. Runs fully offline.
 
 ## Security
-Briefly describe: where secrets/config come from (should be `.env`, never
-committed — see `.env.example`), whether/how you handle any PII in your
-data, and anything else a reviewer should know.
+- No secrets are needed: there are no API keys or external services. `.env.example` holds only harmless example values (`APP_PORT`, the port used by the Docker image); never commit `.env` or real secrets.
+- Optional environment variables: `SYNTHFORGE_FRONTEND` (folder of the wizard, if it lives elsewhere) and `SYNTHFORGE_SAMPLES` (organiser sample zip, used by tests and `samples`).
+- SynthForge is meant for definitions only (schemas, configurations, data dictionaries), not real records. All generated values are fictional.
+- Schema rules and expressions are parsed as data; the code does not call `eval` or `exec` on them.
+- There is no automatic check that rejects real records or personal data in uploads, so do not upload production data, credentials or confidential material.
 
 ## Team
-Team name and members are in `submission.yaml`. Add each member's role here:
-- [Member name](https://github.com/<username>): role
+Team T36. Members (from `submission.yaml`):
+- [kinjaljain1](https://github.com/kinjaljain1)
+- [khushi-infinity](https://github.com/khushi-infinity)
+- [Aricode2005](https://github.com/Aricode2005)
+- [sufianabcy](https://github.com/sufianabcy)
+- [utkrshm](https://github.com/utkrshm)
 
 ---
 ### Must-have files (delete this section before submitting)

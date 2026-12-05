@@ -1,17 +1,19 @@
 # SynthForge backend API contract
 
-The frontend has finished its side of this contract. The backend needs to implement the endpoints below. The machine-readable version is `openapi.yaml`.
+This is the contract between the wizard (this folder) and the SynthForge backend (`code/src/synthforge/server/`). Both sides implement it. The machine-readable version is `openapi.yaml`.
+
+**Serving:** `python -m synthforge serve` (run from `code/src`) serves the wizard at `/` and `/wizard`, and the API below on the same host, so no extra setup is needed. `GET /health` and `GET /api/v1/health` answer with 200 JSON when the backend is up.
 
 **Base URL:** `/api/v1` by default. To change it, edit `<meta name="synthforge-api-base">` in `index.template.html`, or set `window.SYNTHFORGE_API_BASE` before the app loads. Requests and responses use JSON unless noted otherwise.
 
 ## Flow
 
 1. The user imports a schema (step 1) and reviews it (step 2). Conversion to the canonical schema runs in the browser, so nothing is sent yet.
-2. The user configures volumes (step 3) and the testing profile (step 4), then reviews the plan (step 5).
-3. **Generate Synthetic Dataset** sends **one** request that contains everything: the original schema files, the canonical schema, `generation_config` and `profile`.
+2. The user configures volumes (step 3) and the testing profile (step 4), then reviews everything in step 5. Steps 1 to 4 make no API calls.
+3. **Generate Synthetic Dataset** (step 5) sends **one** request that contains everything: the original schema files, the canonical schema, `generation_config` and `profile`.
 4. The frontend polls the job until it reaches `completed` or `failed`, then shows the summary and downloads in step 6.
 
-**Upload Configuration Generation** makes no network call. It downloads `generation_config.json` and `profile.json` as a zip. These two files are exactly the `generation_config` and `profile` objects in the request body.
+**Config and profile downloads** make no network call. In step 5 the user can download `generation_config.json` and `profile.json` (the chosen error profile) one at a time, or both together as a zip. Step 6 offers the copies stored when the job was submitted. These two files are exactly the `generation_config` and `profile` objects in the request body.
 
 ## `POST /generation-jobs`
 
@@ -135,9 +137,10 @@ This object is the same as `profile.json`.
 | Status | Body |
 |---|---|
 | `202` | `{ "job_id": "job_123", "status": "queued" }` |
+| `200` | The job already finished (see below): the full job object with `status: "completed"`. |
 | `400` / `422` | `{ "message": "…", "details": { … } }`. The UI shows `message`, plus `details` formatted as JSON. |
 
-If a synchronous backend has already finished the job, it can reply with `status: "completed"` and the full job object, and the UI skips polling.
+If the backend has already finished the job, it replies with `status: "completed"` and the full job object, and the UI skips polling. The SynthForge backend normally runs each job in a background thread and answers `202`.
 
 ## `GET /generation-jobs/{job_id}`
 
@@ -157,7 +160,7 @@ This endpoint returns the job's status. The UI calls it every 2 seconds.
 | Value | What the UI does |
 |---|---|
 | `queued` | Keeps polling. |
-| `running` | Keeps polling and shows `progress` (0–1) and `stage`. |
+| `running` | Keeps polling and shows `progress` (0-1) and `stage`. |
 | `completed` | Stops polling and shows the results. |
 | `failed` | Stops polling and shows `error`. |
 
