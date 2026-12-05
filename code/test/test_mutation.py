@@ -10,7 +10,7 @@ import pytest
 from synthforge.canonical import CanonicalSchema
 from synthforge.cli import main
 from synthforge.generator import GenerationConfig, generate
-from synthforge.mutation import PlanError, mutate, reconcile
+from synthforge.mutation import mutate, reconcile
 from synthforge.mutation.ledger import COLUMNS
 from synthforge.mutation.plan import allocate, budget, read_rules, round_half_up
 from synthforge.pipeline import run
@@ -20,7 +20,6 @@ from synthforge.validator import validate
 PACKS = "03_sample_packs/"
 P01 = PACKS + "P01_retail_orders_valid/"
 P02 = PACKS + "P02_retail_orders_mixed_quality/"
-P04 = PACKS + "P04_appointments_api_negative/"
 P05 = PACKS + "P05_event_registration_boundary/"
 
 
@@ -179,12 +178,6 @@ def test_valid_profile_writes_an_empty_ledger(samples, tmp_path):
     result = run(schema, config, tmp_path, ["json"])
     assert result.final_validation.ok
     assert result.ledger_path.read_text(encoding="utf-8").strip() == ",".join(COLUMNS)
-
-
-def test_api_mode_config_says_what_is_missing(samples, tmp_path):
-    schema, config = _load(samples, P04)
-    with pytest.raises(PlanError, match="api mode"):
-        run(schema, config, tmp_path, ["json"])
 
 
 def test_cli_generate_shows_profile_rules_and_reconciliation(samples, tmp_path, capsys):

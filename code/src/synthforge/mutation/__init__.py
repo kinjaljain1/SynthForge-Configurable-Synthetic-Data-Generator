@@ -17,13 +17,15 @@ from ..dataset import Dataset
 from ..generator.config import GenerationConfig
 from ..profiles import Profile
 from .ledger import LedgerEntry, Reconciliation, reconcile, write_ledger
-from .mutator import AllocationLine, MutationResult, Mutator
-from .plan import PlanError
+from .mutator import AllocationLine, MutationResult, Mutator, Scope
+from .plan import MutationRule, PlanError
 
 
-def mutate(dataset: Dataset, config: GenerationConfig, profile: Profile) -> MutationResult:
-    return Mutator(dataset, config, profile).run()
+def mutate(dataset: Dataset, config: GenerationConfig, profile: Profile, scope: Scope | None = None) -> MutationResult:
+    """scope(rule) -> the record positions a rule may change, or None for any row (api mode keeps
+    each rule inside its group of cases: single requests, batch items, response bodies)."""
+    return Mutator(dataset, config, profile, scope).run()
 
 
-__all__ = ["AllocationLine", "LedgerEntry", "MutationResult", "PlanError", "Reconciliation", "mutate",
-           "reconcile", "write_ledger"]
+__all__ = ["AllocationLine", "LedgerEntry", "MutationResult", "MutationRule", "PlanError", "Reconciliation", "Scope",
+           "mutate", "reconcile", "write_ledger"]

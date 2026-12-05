@@ -42,7 +42,7 @@ from ..generator.distributions import exact_counts
 from .config_checks import config_findings
 from .field_checks import check_value
 from .findings import Finding, ValidationReport
-from .rule_checks import _main_field, broken_rule, fields_used
+from .rule_checks import broken_rule, fields_used, rule_field
 
 
 @dataclass
@@ -130,7 +130,7 @@ def record_findings(stream: Stream) -> tuple[list[Finding], dict[int, _Checked]]
                 continue
             problem = broken_rule(rule, row, types, schema, {}, {})
             if problem:
-                findings.append(Finding(f"rule:{rule.rule_id}", name, where, _main_field(rule), None, problem))
+                findings.append(Finding(f"rule:{rule.rule_id}", name, where, rule_field(rule), None, problem))
         late = late_problem(row, target, spec, stream.settings)
         if late:
             findings.append(Finding("late_arrival", name, where, spec.ingest_time_field, row.get(spec.ingest_time_field), late))

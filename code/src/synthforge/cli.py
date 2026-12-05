@@ -10,7 +10,8 @@
 convert (stage 1) turns a schema into the common format. generate (stage 2) makes valid rows
 from a generation config and checks them, then adds the defects, anomalies and boundary values
 of the config and its profile (step 4, recorded in anomaly_ledger.csv), checks again, and
-writes them (stage 3). export writes rows that already exist (JSON / JSON Lines files) in the
+writes them (stage 3) with quality_report.json / .md and manifest.json; it exits with 1 when
+the quality report says FAIL. export writes rows that already exist (JSON / JSON Lines files) in the
 output formats.
 """
 from __future__ import annotations
@@ -28,7 +29,7 @@ from .converters import Hints, all_converters, convert_file
 from .dataset import Dataset, load_dataset, read_rows
 from .engines import WriteOptions, all_engines, write_formats
 from .generator import GenerationConfig
-from .pipeline import find_schema, pack_id_for, run
+from .pipeline import locate_schema, pack_id_for, run
 from .samples import (
     ENGINE_SAMPLES,
     SAMPLE_ZIP,
@@ -145,9 +146,11 @@ def _generate(args: argparse.Namespace) -> int:
     if args.profile:
         config.raw["profile"] = args.profile
         config.raw.pop("profile_file", None)
-    schema = find_schema(config, config_path, args.schema)
+    schema_file = locate_schema(config, config_path, args.schema)
+    schema = convert_file(schema_file.path).schema
     formats = [f.strip() for f in args.formats.split(",")] if args.formats else None
-    result = run(schema, config, Path(args.out), formats, config_path=config_path, pack_id=pack_id_for(config_path))
+    result = run(schema, config, Path(args.out), formats, config_path=config_path, pack_id=pack_id_for(config_path),
+                 schema_file=schema_file)
 
     print(f"generated {schema.schema_id} with seed {config.seed}: "
           + ", ".join(f"{name} {count}" for name, count in result.validation.records.items()))
@@ -161,7 +164,24 @@ def _generate(args: argparse.Namespace) -> int:
         print(f"  {f.format:<11} {f.path}  ({f.records} rows)")
     for skipped in result.written.skipped:
         print(f"  {skipped.format:<11} NOT WRITTEN: {skipped}")
-    return 0
+    return _print_reports(result)
+
+
+def _print_reports(result) -> int:
+    reports, flags = result.reports, result.anomalies
+    summary = reports.report["summary"]
+    if flags.covered or flags.not_run:
+        print(f"5. anomaly checks: {len(flags.flags)} row(s) flagged"
+              + "".join(f"; not run: {n}" for n in flags.not_run))
+    print(f"6. quality report: {summary['status']}: {summary['total_records']} records, {summary['valid_records']} valid; "
+          f"{summary['deliberate_failures_expected']} deliberate findings expected, "
+          f"{summary['checks_failed_or_flagged']} found, {summary['missed_defects']} missed, "
+          f"{summary['unexplained_findings']} unexplained")
+    for note in summary["notes"]:
+        print(f"   {note}")
+    for path in (reports.json_path, reports.markdown_path, reports.manifest_path):
+        print(f"  {path}")
+    return 0 if reports.status == "PASS" else 1
 
 
 def _print_mutation(result) -> None:

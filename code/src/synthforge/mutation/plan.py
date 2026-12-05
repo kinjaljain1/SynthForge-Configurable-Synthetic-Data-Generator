@@ -44,6 +44,7 @@ class MutationRule:
     percentage: float | None = None
     positions: list[int] | None = None
     weight: float | None = None
+    pool: list[int] | None = None     # the only record positions it may change (api mode: its group of cases)
     rows: int = 0                     # rows allocated by the plan
     how: str = ""                     # how they were allocated, for the report
 
@@ -82,7 +83,7 @@ def _rule(schema: CanonicalSchema, item: dict[str, Any], defect_id: str | None) 
     if entity not in {e.name for e in schema.entities}:
         raise PlanError(f"{rule_id}: unknown entity {entity!r}")
     field_name = target.get("field")
-    if field_name and field_name not in {f.name for f in schema.entity(entity).fields}:
+    if field_name and not schema.entity(entity).has_field(field_name):
         raise PlanError(f"{rule_id}: {entity} has no field {field_name!r}")
     schema_rule = target.get("rule") or (item.get("params") or {}).get("rule")
     if kind.targets == "rule" and schema_rule not in {r.rule_id for r in schema.rules}:

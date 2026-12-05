@@ -1,7 +1,8 @@
 """Checks on one value against its field: required, type, enum, pattern, length, range, array_size.
 
 The first failing check is the one reported, in that order, so a value gets one finding:
-a malformed date is a "type" problem, not also a "range" one.
+a malformed date is a "type" problem, not also a "range" one. For a nested object the
+problem is reported at the leaf, with its dotted path ("vehicle.model_year").
 """
 from __future__ import annotations
 
@@ -17,11 +18,30 @@ _URL = re.compile(r"https?://[^\s/$.?#][^\s]*")
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
-def check_value(value: Any, field: FieldSpec, present: bool = True) -> tuple[str, str] | None:
-    """(check name, message) for the first problem, or None when the value is fine."""
+def check_value(value: Any, field: FieldSpec, present: bool = True,
+                path: str | None = None) -> tuple[str, str, str] | None:
+    """(check name, message, dotted path) for the first problem, or None when the value is fine.
+    The path is the field's name, or the nested field's dotted path when the problem is inside an object."""
+    path = path or field.name
+    problem = _check(value, field, present, path)
+    if problem is None or len(problem) == 3:
+        return problem
+    return problem[0], problem[1], path
+
+
+def _check(value: Any, field: FieldSpec, present: bool, path: str) -> tuple | None:
     if not present or value is None or (isinstance(value, str) and not value.strip()):
         if field.required:
             return "required", "missing" if not present else "empty"
+        return None
+    if field.type == "object" and isinstance(value, dict):
+        for sub in field.fields or []:                      # each leaf on its own, reported at its path
+            inner = check_value(value.get(sub.name), sub, sub.name in value, f"{path}.{sub.name}")
+            if inner:
+                return inner
+        unknown = sorted(value.keys() - {sub.name for sub in field.fields or []})
+        if unknown:
+            return "unknown_field", "not in the schema", f"{path}.{unknown[0]}"
         return None
     try:
         typed(value, field.type, field.scale, field.fields, field.items)
@@ -47,11 +67,6 @@ def check_value(value: Any, field: FieldSpec, present: bool = True) -> tuple[str
         return "range", problem
     if field.type == "array":
         return _array(value, field)
-    if field.type == "object":
-        for sub in field.fields or []:
-            inner = check_value(value.get(sub.name), sub, sub.name in value)
-            if inner:
-                return inner[0], f"{sub.name}: {inner[1]}"
     return None
 
 

@@ -112,6 +112,23 @@ class Entity(_Model):
                 return f
         raise KeyError(f"{self.name} has no field '{name}'")
 
+    def field_at(self, path: str) -> FieldSpec:
+        """A field by its dotted path through nested objects ("vehicle.model_year")."""
+        head, *rest = path.split(".")
+        spec = self.field(head)
+        for step in rest:
+            spec = next((f for f in spec.fields or [] if f.name == step), None) if spec.type == "object" else None
+            if spec is None:
+                raise KeyError(f"{self.name} has no field '{path}'")
+        return spec
+
+    def has_field(self, path: str) -> bool:
+        try:
+            self.field_at(path)
+        except KeyError:
+            return False
+        return True
+
 
 class Relationship(_Model):
     """A parent-child link (a foreign key)."""

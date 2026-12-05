@@ -20,6 +20,7 @@ import dataclasses
 import json
 import random
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +39,7 @@ from .plan import MutationRule, allocate, budget, read_rules, round_half_up, sug
 from .verify import row_problems
 
 CLASS_ORDER = ("anomaly", "boundary_valid", "bad")
+Scope = Callable[[MutationRule], "list[int] | None"]
 
 
 @dataclass
@@ -62,10 +64,11 @@ class MutationResult:
 
 
 class Mutator:
-    def __init__(self, dataset: Dataset, config: GenerationConfig, profile: Profile) -> None:
+    def __init__(self, dataset: Dataset, config: GenerationConfig, profile: Profile, scope: Scope | None = None) -> None:
         self.schema: CanonicalSchema = dataset.schema
         self.config = config
         self.profile = profile
+        self.scope = scope
         self.tables = {e.name: copy.deepcopy(list(dataset.rows(e.name))) for e in dataset.entities()}
         self.base_position = {name: {id(r): i for i, r in enumerate(rows, 1)} for name, rows in self.tables.items()}
         self.streams = Streams(f"{config.seed}|mutation")
@@ -128,6 +131,9 @@ class Mutator:
                     self.budgets.append({"entity": entity.name, "class": case_class, "records": rows,
                                          "percentage": pct, "budget": rows_budget})
                 planned += rules
+        if self.scope is not None:
+            for rule in planned:
+                rule.pool = self.scope(rule)
         return planned
 
     def _explicit_rows(self, rule: MutationRule, rows: int) -> int:
@@ -162,7 +168,7 @@ class Mutator:
         if rule.positions is not None:
             candidates = [table[p - 1] for p in rule.positions if 0 < p <= len(table)]
         else:
-            candidates = list(table)
+            candidates = list(table) if rule.pool is None else [table[p - 1] for p in rule.pool if 0 < p <= len(table)]
             rng.shuffle(candidates)
         applied = 0
         for row in candidates:
@@ -173,10 +179,16 @@ class Mutator:
         self._record_allocation(rule, applied, "" if applied == rule.rows else f"only {applied} rows could take it")
 
     def _try_row(self, rule: MutationRule, entity: Entity, row: dict, rng: random.Random) -> bool:
-        for target_field, schema_rule in self._targets(rule, entity, rng)[:6]:
+        for target_field, schema_rule, path in self._targets(rule, entity, rng)[:6]:
+            container = _container(row, path)
+            if container is None:                         # the nested object isn't there to change
+                continue
             before = copy.deepcopy(row)
             work = rule if schema_rule is None else dataclasses.replace(rule, schema_rule=schema_rule)
-            change = OPERATIONS[rule.defect_id](row=row, f=target_field, params=rule.params, rng=rng, mutator=self, rule=work)
+            change = OPERATIONS[rule.defect_id](row=container, f=target_field, params=rule.params, rng=rng,
+                                                mutator=self, rule=work)
+            if change is not None and path and "." in path:
+                change.field = path                       # nested: the ledger names the dotted path
             if change is not None and rule.case_class != "bad":
                 recalculated = self._recalculate_row(entity, row)
                 if rule.defect_id == "VALUE_OUTLIER" and recalculated:
@@ -191,25 +203,26 @@ class Mutator:
             row.update(before)
         return False
 
-    def _targets(self, rule: MutationRule, entity: Entity, rng: random.Random) -> list[tuple[FieldSpec | None, str | None]]:
-        """(field, schema rule) pairs to try for this row: the rule's own, or fitting ones at random."""
+    def _targets(self, rule: MutationRule, entity: Entity,
+                 rng: random.Random) -> list[tuple[FieldSpec | None, str | None, str | None]]:
+        """(field, schema rule, dotted path) to try for this row: the rule's own, or fitting ones at random."""
         if rule.defect_id == "INCONSISTENT_FIELD_COMBINATION":
             ids = [rule.schema_rule] if rule.schema_rule else [r.rule_id for r in self.schema.rules if r.entity == entity.name]
             rng.shuffle(ids)
-            return [(None, rid) for rid in ids]
+            return [(None, rid, None) for rid in ids]
         if rule.field:
-            return [(entity.field(rule.field), rule.schema_rule)]
+            return [(entity.field_at(rule.field), rule.schema_rule, rule.field)]
         keys = key_fields(self.schema, entity)
         if rule.defect_id == "BROKEN_FOREIGN_KEY":
             summing = summing_relationships(self.schema)
             links = [r for r in self.schema.relationships if r.child == entity.name
                      and (rule.relationship is None or r.relationship_id == rule.relationship)]
             links.sort(key=lambda r: r.relationship_id in summing)        # links no total depends on first
-            return [(entity.field(r.child_key[0]), None) for r in links]
+            return [(entity.field(r.child_key[0]), None, r.child_key[0]) for r in links]
         fitting = [f for f in entity.fields if fits(rule.defect_id, f, entity, keys)
                    and not (rule.defect_id == "BOUNDARY_VALUE" and f.name in keys)]   # keys only when named
         rng.shuffle(fitting)
-        return [(f, None) for f in fitting]
+        return [(f, None, f.name) for f in fitting]
 
     def _verified(self, rule: MutationRule, entity: Entity, row: dict, change: Change) -> bool:
         problems = row_problems(row, entity, self.schema)
@@ -222,12 +235,12 @@ class Mutator:
     def _expected_check(self, rule: MutationRule, entity: Entity, field_name: str | None) -> str:
         if rule.defect_id == "INCONSISTENT_FIELD_COMBINATION":
             return f"rule:{rule.schema_rule}"
-        if rule.defect_id == "OUT_OF_RANGE" and field_name and entity.field(field_name).type == "array":
+        if rule.defect_id == "OUT_OF_RANGE" and field_name and entity.field_at(field_name).type == "array":
             return "array_size"
         return CATALOG[rule.defect_id].expected_check
 
     def _log(self, rule: MutationRule, entity: Entity, row: dict, change: Change) -> None:
-        scale = entity.field(change.field).scale if change.field in {f.name for f in entity.fields} else None
+        scale = entity.field_at(change.field).scale if change.field and entity.has_field(change.field) else None
         self.ledger.append(LedgerEntry(
             config_rule_id=rule.rule_id, case_class=rule.case_class, defect_id=rule.defect_id, entity=entity.name,
             record_ref=self._ref(entity, row), field=change.field, original_value=text(change.original, scale),
@@ -447,6 +460,16 @@ class Mutator:
     def _record_allocation(self, rule: MutationRule, applied: int, note: str) -> None:
         self.allocation.append(AllocationLine(rule.rule_id, rule.defect_id, rule.entity, rule.case_class,
                                               rule.rows, applied, rule.how, note))
+
+
+def _container(row: dict, path: str | None) -> dict | None:
+    """The dict that holds the field at this dotted path: the row itself for a top-level field,
+    the nested object for "vehicle.make" (None if that object is missing)."""
+    if not path or "." not in path:
+        return row
+    for step in path.split(".")[:-1]:
+        row = row.get(step) if isinstance(row, dict) else None
+    return row if isinstance(row, dict) else None
 
 
 def _key(row: dict, cols: tuple[str, ...]) -> tuple:

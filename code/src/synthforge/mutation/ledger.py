@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import Any
 
 COLUMNS = ("ledger_id", "pack_id", "config_rule_id", "case_class", "defect_id", "entity", "record_ref",
            "record_position", "field", "original_value", "injected_value", "expected_check", "notes")
-MISSING = object()                       # marks a key removed from the row (MISSING_FIELD)
+MISSING = object()                       # marks a key removed from the row (MISSING_FIELD): "<absent>"
 
 
 @dataclass
@@ -72,7 +73,7 @@ class Reconciliation:
 def text(value: Any, scale: int | None = None) -> str:
     """A value as the ledger shows it."""
     if value is MISSING:
-        return "<missing>"
+        return "<absent>"
     if value is None:
         return "<null>"
     if isinstance(value, bool):
@@ -84,7 +85,9 @@ def text(value: Any, scale: int | None = None) -> str:
     return str(value)
 
 
-def write_ledger(entries: list[LedgerEntry], path: str | Path, pack_id: str) -> Path:
+def write_ledger(entries: list[LedgerEntry], path: str | Path, pack_id: str,
+                 position_text: Callable[[LedgerEntry], str] | None = None) -> Path:
+    """position_text: how record_position is written (api mode writes the case id, as the organisers do)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as fh:
@@ -92,7 +95,7 @@ def write_ledger(entries: list[LedgerEntry], path: str | Path, pack_id: str) -> 
         writer.writerow(COLUMNS)
         for e in entries:
             writer.writerow([e.ledger_id, pack_id, e.config_rule_id, e.case_class, e.defect_id, e.entity, e.record_ref,
-                             e.record_position or "", e.field, e.original_value, e.injected_value, e.expected_check, e.notes])
+                             (position_text(e) if position_text and e.record_position else e.record_position or ""), e.field, e.original_value, e.injected_value, e.expected_check, e.notes])
     return path
 
 
