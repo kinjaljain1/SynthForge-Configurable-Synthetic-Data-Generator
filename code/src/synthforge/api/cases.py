@@ -62,6 +62,11 @@ class ApiCases:
     def volume(self) -> dict[str, int]:
         return {self.request_entity: self.singles + self.batch_items, self.response_entity: self.responses}
 
+    def requested(self) -> dict[str, str]:
+        """The volume in words, for the quality report."""
+        return {self.request_entity: f"{self.singles} single + {self.batch_items} batch items",
+                self.response_entity: f"{self.responses} response contract cases"}
+
     def generation_volume(self) -> dict[str, int]:
         """What the generator makes: one extra valid request per response body, whose fields the
         body echoes (see echo_requests), so a contract case looks like a real answer to a request."""
