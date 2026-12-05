@@ -221,13 +221,7 @@ def position(batch: Batch, line: int) -> str:
 
 def field_at(entity: Entity, path: str) -> FieldSpec | None:
     """The field at a dotted path ("location.city"), through nested objects; None if there is none."""
-    fields, found = entity.fields, None
-    for part in path.split("."):
-        found = next((f for f in fields or [] if f.name == part), None)
-        if found is None:
-            return None
-        fields = found.fields
-    return found
+    return entity.field_at(path) if entity.has_field(path) else None
 
 
 def container_at(row: Row, path: str) -> tuple[dict[str, Any] | None, str]:

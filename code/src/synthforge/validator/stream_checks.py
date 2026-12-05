@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from ..canonical import CanonicalSchema, Entity, StreamSpec
+from ..canonical import Entity, StreamSpec
 from ..dataset.model import Row
 from ..dataset.stream import TIMESTAMP, Stream, StreamSettings, field_at, position, value_at
 from ..dataset.values import parse_timestamp, to_decimal
@@ -111,7 +111,7 @@ def record_findings(stream: Stream) -> tuple[list[Finding], dict[int, _Checked]]
         for f in target.fields:
             problem = check_value(row.get(f.name), f, f.name in row)
             if problem:
-                findings.append(Finding(problem[0], name, where, f.name, row.get(f.name), problem[1]))
+                findings.append(Finding(problem[0], name, where, problem[2], value_at(row, problem[2]), problem[1]))
                 bad.add(f.name)
         known = {f.name for f in target.fields}
         for extra in (k for k in row if k not in known):
@@ -208,7 +208,7 @@ def _drift(stream: Stream, checked: dict[int, _Checked]) -> list[Finding]:
             values = []
             for row in batch.rows:
                 state = checked.get(id(row))
-                if state is None or state.duplicate or not state.expected_version or top in (state.bad or {top}):
+                if state is None or state.duplicate or not state.expected_version or state.bad is None or top in state.bad:
                     continue
                 number = to_decimal(value_at(row, path))
                 if number is not None and not isinstance(value_at(row, path), bool):

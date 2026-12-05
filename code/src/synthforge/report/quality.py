@@ -13,7 +13,10 @@ organisers' sections (How_To_Use_Data.md, Part D):
     reproducibility, missed_defects, unexplained_findings, and any mode-specific sections
 
 Expected comes from the anomaly ledger: every bad entry must be found at its row with its
-check, and every anomaly on a field an anomaly check looks at must be flagged. Anything found
+check, and every anomaly on a field an anomaly check looks at must be flagged. In an event
+stream (pipeline mode) a row's position is file:line, and a batch-level entry (missing batch,
+volume spike, timestamp gap, distribution shift) is matched by its checkpoint id with the
+validator's batch finding; batch_findings lists those. Anything found
 that the ledger doesn't explain is listed as unexplained. The status is PASS when nothing is
 missed or unexplained, every rule got all its rows, and every file reads back.
 """
@@ -28,6 +31,7 @@ from ..canonical import CanonicalSchema
 from ..engines.base import OutputFile
 from ..generator.config import GenerationConfig
 from ..mutation import AllocationLine, LedgerEntry
+from ..mutation.ledger import BATCH_CHECKS
 from ..mutation.plan import budget
 from ..profiles import Profile
 from ..validator import Finding
@@ -37,7 +41,7 @@ from .readback import read_back
 REPORT_VERSION = "1.0"
 RERUN_RULE = ("Same configuration file, same seed and same generator version produce byte-identical output "
               "files. Compare the sha256 values in manifest.json.")
-Key = tuple[str, int, str]                      # (entity, record position, check)
+Key = tuple[str, Any, str]                      # (entity, record position or a batch's checkpoint id, check)
 
 
 @dataclass
@@ -72,6 +76,7 @@ class Tally:
     found: set[Key]
     failing_rows: dict[str, set[int]]           # entity -> positions with a failure finding
     flagged_rows: dict[str, set[int]]           # entity -> positions with an anomaly flag
+    batch: set[Key] = field(default_factory=set)   # keys of stream batches (checkpoint ids), not rows
 
     @property
     def missed(self) -> set[Key]:
@@ -84,8 +89,14 @@ class Tally:
 
 def tally(inp: ReportInput) -> Tally:
     expected: set[Key] = set()
+    batch: set[Key] = set()
     for e in inp.ledger:
-        if not e.record_position or e.expected_check in ("", "none"):
+        if e.expected_check in ("", "none"):
+            continue
+        if not e.record_position:
+            if e.expected_check in BATCH_CHECKS:       # a stream batch: found by its checkpoint id
+                expected.add((e.entity, e.record_ref, e.expected_check))
+                batch.add((e.entity, e.record_ref, e.expected_check))
             continue
         if e.case_class == "bad" or (e.case_class == "anomaly" and (e.entity, e.field) in inp.anomalies.covered):
             expected.add((e.entity, e.record_position, e.expected_check))
@@ -95,9 +106,16 @@ def tally(inp: ReportInput) -> Tally:
             failing.setdefault(f.entity, set()).add(f.position)
     flagged: dict[str, set[int]] = {}
     for f in inp.anomalies.flags:
-        flagged.setdefault(f.entity, set()).add(f.position)
-    found = {(f.entity, f.position, f.check) for f in [*inp.findings, *inp.anomalies.flags] if f.position}
-    return Tally(expected, found, failing, flagged)
+        if f.position:
+            flagged.setdefault(f.entity, set()).add(f.position)
+    found: set[Key] = set()
+    for f in [*inp.findings, *inp.anomalies.flags]:
+        if f.position:
+            found.add((f.entity, f.position, f.check))
+        elif getattr(f, "ref", None):
+            found.add((f.entity, f.ref, f.check))
+            batch.add((f.entity, f.ref, f.check))
+    return Tally(expected, found, failing, flagged, batch)
 
 
 def quality_report(inp: ReportInput) -> dict[str, Any]:
@@ -178,8 +196,9 @@ def _defects(inp: ReportInput, t: Tally) -> list[dict[str, Any]]:
         injected[a.defect_id] += a.applied
     detected: dict[str, set] = {d: set() for d in requested}
     for e in inp.ledger:
-        if e.record_position and (e.entity, e.record_position, e.expected_check) in t.found:
-            detected.setdefault(e.defect_id, set()).add((e.entity, e.record_position))
+        where = e.record_position or (e.record_ref if (e.entity, e.record_ref, e.expected_check) in t.batch else None)
+        if where and (e.entity, where, e.expected_check) in t.found:
+            detected.setdefault(e.defect_id, set()).add((e.entity, where))
     return [{"defect_id": d, "requested_rows": requested[d], "injected_rows": injected[d],
              "detected_rows": len(detected.get(d, ()))} for d in sorted(requested)]
 
@@ -234,7 +253,7 @@ def _output(inp: ReportInput, f: OutputFile) -> dict[str, Any]:
 
 def _missed(inp: ReportInput, key: Key) -> dict[str, Any]:
     entity, position, check = key
-    entry = next((e for e in inp.ledger if (e.entity, e.record_position, e.expected_check) == key), None)
+    entry = next((e for e in inp.ledger if (e.entity, e.record_position or e.record_ref, e.expected_check) == key), None)
     return {"ledger_id": entry.ledger_id if entry else None, "config_rule_id": entry.config_rule_id if entry else None,
             "entity": entity, "record_ref": entry.record_ref if entry else None, "record_position": position,
             "expected_check": check}
@@ -242,7 +261,8 @@ def _missed(inp: ReportInput, key: Key) -> dict[str, Any]:
 
 def _unexplained(inp: ReportInput, key: Key) -> dict[str, Any]:
     entity, position, check = key
-    finding = next(f for f in [*inp.findings, *inp.anomalies.flags] if (f.entity, f.position, f.check) == key)
+    finding = next(f for f in [*inp.findings, *inp.anomalies.flags]
+                   if (f.entity, f.position or getattr(f, "ref", None), f.check) == key)
     return {"entity": entity, "record_position": position, "field": finding.field, "check": check,
             "message": finding.message}
 
@@ -259,7 +279,8 @@ def _rate(part: int, whole: int) -> float | None:
 
 
 def _order(key: Key) -> tuple:
-    return key[0], key[1] or 0, key[2]
+    place = key[1]
+    return key[0], ((0, place, "") if isinstance(place, int) else (1, 0, str(place or ""))), key[2]
 
 
 # ---- markdown ------------------------------------------------------------------------------
@@ -288,6 +309,9 @@ def quality_markdown(report: dict[str, Any]) -> str:
                     [[m["entity"], m["records"], m["requested_bad_pct"], m["generated_bad_rows"], m["detected_bad_rows"],
                       m["requested_anomaly_pct"], m["generated_anomaly_rows"], m["flagged_anomaly_rows"],
                       m["boundary_valid_rows"], _percent(m["validity_rate"])] for m in report["quality_mix"]])
+    if "batch_findings" in report:                      # pipeline mode: checks on whole batches
+        lines += _table("Batch-level findings", ["Check", "Batch", "Class", "Detail"],
+                        [[b["check"], b["ref"], b["class"], b["detail"]] for b in report["batch_findings"]])
     lines += _table("Defects by type", ["Defect", "Requested rows", "Injected rows", "Detected rows"],
                     [[d["defect_id"], d["requested_rows"], d["injected_rows"], d["detected_rows"]]
                      for d in report["defects_by_type"]])

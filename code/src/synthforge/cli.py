@@ -154,6 +154,8 @@ def _generate(args: argparse.Namespace) -> int:
 
     print(f"generated {schema.schema_id} with seed {config.seed}: "
           + ", ".join(f"{name} {count}" for name, count in result.validation.records.items()))
+    if result.stream is not None:
+        _print_stream(result.stream)
     print(f"1. valid rows, checked against the schema and the config: {result.validation.summary()}")
     _print_mutation(result)
     print(f"3. checked again after the changes: {result.final_validation.summary()}")
@@ -170,8 +172,9 @@ def _generate(args: argparse.Namespace) -> int:
 def _print_reports(result) -> int:
     reports, flags = result.reports, result.anomalies
     summary = reports.report["summary"]
-    if flags.covered or flags.not_run:
-        print(f"5. anomaly checks: {len(flags.flags)} row(s) flagged"
+    if flags.flags or flags.covered or flags.not_run:
+        unit = "batch(es)" if getattr(result, "stream", None) is not None else "row(s)"
+        print(f"5. anomaly checks: {len(flags.flags)} {unit} flagged"
               + "".join(f"; not run: {n}" for n in flags.not_run))
     print(f"6. quality report: {summary['status']}: {summary['total_records']} records, {summary['valid_records']} valid; "
           f"{summary['deliberate_failures_expected']} deliberate findings expected, "
@@ -179,9 +182,18 @@ def _print_reports(result) -> int:
           f"{summary['unexplained_findings']} unexplained")
     for note in summary["notes"]:
         print(f"   {note}")
+    for b in reports.report.get("batch_findings", []):
+        print(f"   batch {b['class']:<4} {b['check']:<22} {b['ref']}: {b['detail']}")
     for path in (reports.json_path, reports.markdown_path, reports.manifest_path):
         print(f"  {path}")
     return 0 if reports.status == "PASS" else 1
+
+
+def _print_stream(stream) -> None:
+    s = stream.settings
+    delivered = stream.delivered()
+    print(f"   pipeline mode: stream {s.stream}, {len(stream.batches)} batches of {s.batch_minutes} min, "
+          f"{len(delivered)} delivered, {sum(len(b.rows) for b in delivered)} events; checkpoint log {s.checkpoint_log}")
 
 
 def _print_mutation(result) -> None:
