@@ -202,3 +202,26 @@ def test_cli_generate_shows_profile_rules_and_reconciliation(samples, tmp_path, 
     assert main(["generate", str(pack), "--out", str(tmp_path / "out3"), "--formats", "csv", "--profile", "negative"]) == 0
     out = capsys.readouterr().out
     assert "profile negative (built-in): bad 60%" in out and "every bad ledger entry found by the validator" in out
+
+
+def test_profile_outliers_never_land_on_calculated_fields(samples):
+    """A valid change to line_total or total_amount would be recalculated away, leaving the ledger wrong."""
+    result, _ = _step4(samples, P01, seed=1, profile="anomaly_rich")
+    tables = {e: list(result.dataset.rows(e)) for e in ("orders", "order_items", "products", "customers", "loyalty_accounts")}
+    outliers = [e for e in result.ledger if e.defect_id == "VALUE_OUTLIER"]
+    assert outliers and not {(e.entity, e.field) for e in outliers} & {("order_items", "line_total"), ("orders", "total_amount")}
+    from synthforge.mutation.ledger import text
+    schema = result.dataset.schema
+    for e in outliers:                                       # every ledger value is really in the data
+        row = tables[e.entity][e.record_position - 1]
+        assert text(row.get(e.field), schema.entity(e.entity).field(e.field).scale) == e.injected_value, e
+
+
+def test_validator_is_not_fooled_by_a_reused_list_id(samples):
+    """Validating one dataset, then another, must not reuse the first one's child groups."""
+    first, _ = _step4(samples, P02)
+    clean_schema, config = _load(samples, P02)
+    for _ in range(5):
+        validate(generate(clean_schema, config))
+        report = validate(first.dataset)
+        assert reconcile(first.ledger, report.findings).ok

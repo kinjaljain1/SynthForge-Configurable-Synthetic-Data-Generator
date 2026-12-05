@@ -83,7 +83,7 @@ class Builder:
                 if field.name in preset:
                     row[field.name] = preset[field.name]
                 elif field.name in entity.primary_key:
-                    row[field.name] = self._key_value(entity, field, row, index, driver, position_in_parent)
+                    row[field.name] = self._key_value(entity, field, {**preset, **row}, index, driver, position_in_parent)
                 else:
                     row[field.name] = self._field_value(entity, field, row, index, seen)
 
@@ -124,7 +124,8 @@ class Builder:
     # ---- keys and values -----------------------------------------------------------------
     def _key_value(self, entity, field: FieldSpec, row, index, driver, position_in_parent) -> Any:
         key = entity.primary_key
-        if driver is not None and field.type == "integer" and set(key) - {field.name} <= set(driver.child_key):
+        rest = set(key) - {field.name}                      # a key made of the parent's key plus this number
+        if driver is not None and field.type == "integer" and rest and rest <= set(driver.child_key):
             group = tuple(row.get(k) for k in driver.child_key)
             return position_in_parent[group]                 # line_no: 1, 2, 3 within each order
         if len(key) == 1 and field.type == "integer" and not self.config.distribution(entity.name, field.name):

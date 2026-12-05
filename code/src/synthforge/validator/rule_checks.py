@@ -103,14 +103,13 @@ _GROUPS: dict[tuple, dict] = {}
 def _children_by_parent(rel, tables) -> dict[tuple, list[tuple[int, Row]]]:
     """Each parent key's children with their positions (built once per relationship and table)."""
     children = tables.get(rel.child, [])
-    cache_key = (rel.relationship_id, id(children))
-    if cache_key not in _GROUPS:
-        groups: dict[tuple, list] = {}
+    cached = _GROUPS.get(rel.relationship_id)
+    if cached is None or cached[0] is not children:     # the same list object, not just the same id():
+        groups: dict[tuple, list] = {}                     # Python reuses the id of a freed list
         for position, child in enumerate(children, start=1):
             groups.setdefault(tuple(child.get(k) for k in rel.child_key), []).append((position, child))
-        _GROUPS.clear()
-        _GROUPS[cache_key] = groups
-    return _GROUPS[cache_key]
+        cached = _GROUPS[rel.relationship_id] = (children, groups)
+    return cached[1]
 
 
 def fields_used(rule: Rule) -> set[str]:

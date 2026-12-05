@@ -85,6 +85,20 @@ def summing_relationships(schema: CanonicalSchema) -> set[str]:
     return {r.params.get("relationship") for r in schema.rules if r.type == "derived_sum"}
 
 
+def derived_fields(schema: CanonicalSchema, entity: Entity) -> set[str]:
+    """Fields the schema calculates (line_total, total_amount): a valid change there is recalculated away."""
+    return {r.params.get("target") for r in schema.rules
+            if r.entity == entity.name and r.type in ("derived_product", "derived_sum")}
+
+
+def random_target(defect_id: str, field: FieldSpec, entity: Entity, keys: set[str], derived: set[str]) -> bool:
+    """Can this defect go on this field when the rule names no field? Keys only take key defects;
+    anomalies and boundary values never go on calculated fields."""
+    if defect_id in ("VALUE_OUTLIER", "BOUNDARY_VALUE") and (field.name in derived or field.name in keys):
+        return False
+    return fits(defect_id, field, entity, keys)
+
+
 def can_take(schema: CanonicalSchema, defect_id: str, entity: Entity) -> bool:
     """Does this table have anything this defect can be put on? (Used for profile suggestions.)"""
     kind = CATALOG.get(defect_id)
@@ -98,6 +112,5 @@ def can_take(schema: CanonicalSchema, defect_id: str, entity: Entity) -> bool:
         return bool(entity.primary_key)
     if defect_id == "DUPLICATE_RECORD":
         return True
-    keys = key_fields(schema, entity)
-    return any(fits(defect_id, f, entity, keys) and not (defect_id == "BOUNDARY_VALUE" and f.name in keys)
-               for f in entity.fields)
+    keys, derived = key_fields(schema, entity), derived_fields(schema, entity)
+    return any(random_target(defect_id, f, entity, keys, derived) for f in entity.fields)

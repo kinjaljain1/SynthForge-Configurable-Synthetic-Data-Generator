@@ -32,7 +32,7 @@ from ..generator.randomness import Streams
 from ..generator.rules import apply_derived_sum, derived_product
 from ..generator.values import ValueMaker
 from ..profiles import Profile
-from .catalog import CATALOG, fits, key_fields, summing_relationships
+from .catalog import CATALOG, derived_fields, key_fields, random_target, summing_relationships
 from .ledger import LedgerEntry, text
 from .operations import OPERATIONS, Change
 from .plan import MutationRule, allocate, budget, read_rules, round_half_up, suggested_rules
@@ -219,8 +219,8 @@ class Mutator:
                      and (rule.relationship is None or r.relationship_id == rule.relationship)]
             links.sort(key=lambda r: r.relationship_id in summing)        # links no total depends on first
             return [(entity.field(r.child_key[0]), None, r.child_key[0]) for r in links]
-        fitting = [f for f in entity.fields if fits(rule.defect_id, f, entity, keys)
-                   and not (rule.defect_id == "BOUNDARY_VALUE" and f.name in keys)]   # keys only when named
+        derived = derived_fields(self.schema, entity)
+        fitting = [f for f in entity.fields if random_target(rule.defect_id, f, entity, keys, derived)]
         rng.shuffle(fitting)
         return [(f, None, f.name) for f in fitting]
 
