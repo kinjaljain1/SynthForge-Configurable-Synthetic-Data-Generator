@@ -38,6 +38,7 @@ SF.submissionPreview = (w) => {
   return p;
 };
 SF.step5 = () => {
+  if (W().source === 'files') return SF.bundleStep5HTML();
   const w = W(); const vols = SF.resolveVolumes(w.schema, w.config); const total = Object.values(vols).reduce((a, b) => a + b, 0);
   const sc = w.scenario; const m = sc.mix; const st = SF.schemaStats(w.schema);
   const files = SF.plannedFiles(w, null); const checks = SF.checkCounts(w.schema);
@@ -310,5 +311,5 @@ SF.resultsView = (runId, inWizard) => {
     </section>
   </div>`;
 };
-SF.step6 = () => { const w = W(); if (w.backendJob && w.backendJob.status === 'completed') return SF.backendResultsView(w.backendJob); return w.runId ? SF.resultsView(w.runId, true) : SF.h.empty('zap', 'Nothing generated yet', 'Go back to Preview & Generate to create the dataset.', '<button class="btn primary sm" data-act="goStep" data-step="5">Preview & Generate</button>'); };
+SF.step6 = () => { const w = W(); if (w.source === 'files') return SF.bundleStep6HTML(); if (w.backendJob && w.backendJob.status === 'completed') return SF.backendResultsView(w.backendJob); return w.runId ? SF.resultsView(w.runId, true) : SF.h.empty('zap', 'Nothing generated yet', 'Go back to Preview & Generate to create the dataset.', '<button class="btn primary sm" data-act="goStep" data-step="5">Preview & Generate</button>'); };
 }

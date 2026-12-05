@@ -114,7 +114,7 @@ SF.pages.new = {
   render() {
     const w = W(); const step = w.step;
     const body = [SF.step1, SF.step2, SF.step3, SF.step4, SF.step5, SF.step6][step - 1]();
-    return `<nav class="stepper" aria-label="Generation steps">${SF.STEPS.map(([t], i) => { const n = i + 1; const done = n < w.maxStep || (n === 6 && w.runId); const can = n <= w.maxStep; return `<button class="step ${n === step ? 'active' : ''} ${done && n !== step ? 'done' : ''}" data-act="goStep" data-step="${n}" ${can ? '' : 'disabled'} ${n === step ? 'aria-current="step"' : ''}><span class="sn">${done && n !== step ? I('check', 13) : n}</span><span class="st">${t}</span></button>`; }).join('')}</nav>
+    return `<nav class="stepper" aria-label="Generation steps">${SF.STEPS.map(([t], i) => { const n = i + 1; const done = n < w.maxStep || (n === 6 && w.runId); const can = n <= w.maxStep && !(w.source === 'files' && n > 1 && n < 5); return `<button class="step ${n === step ? 'active' : ''} ${done && n !== step ? 'done' : ''}" data-act="goStep" data-step="${n}" ${can ? '' : 'disabled'} ${n === step ? 'aria-current="step"' : ''}><span class="sn">${done && n !== step ? I('check', 13) : n}</span><span class="st">${t}</span></button>`; }).join('')}</nav>
     <div class="step-body">${body}</div>
     ${SF.wizardFoot()}`;
   },
@@ -123,7 +123,7 @@ SF.wizardFoot = () => {
   const w = W(); const s = w.step; const v = SF.stepCheck(s);
   let next = '';
   if (s < 5) next = `<button class="btn primary" data-act="nextStep">Continue ${I('arrowR', 15)}</button>`;
-  else if (s === 5) next = w.runId && SF.runtime.results[w.runId] ? `<button class="btn" data-act="goStep" data-step="6">View results ${I('arrowR', 15)}</button>` : '';
+  else if (s === 5) next = (w.source === 'files' ? !!(w.bundle && w.bundle.result) : w.runId && SF.runtime.results[w.runId]) ? `<button class="btn" data-act="goStep" data-step="6">View results ${I('arrowR', 15)}</button>` : '';
   else next = `<button class="btn primary" data-act="newGeneration">${I('plus', 15)} New generation</button>`;
   return `<div class="wizard-foot">
     ${s > 1 ? `<button class="btn ghost" data-act="prevStep">${I('arrowL', 15)} Back</button>` : ''}
@@ -132,6 +132,7 @@ SF.wizardFoot = () => {
 };
 SF.stepCheck = (s) => {
   const w = W();
+  if (w.source === 'files') return s === 1 || s === 5 ? SF.bundleCheck() : { ok: true };
   if (s === 1) { if (!w.schema) return { ok: false, msg: 'Import a schema, start from a sample, or create one manually to continue.' }; if (!w.project.name.trim()) return { ok: false, msg: 'Give the project a name to continue.' }; }
   if (s === 2) { const errs = SF.validateSchema(w.schema).filter((i) => i.level === 'error'); if (errs.length) return { ok: false, msg: errs[0].msg }; }
   if (s === 3) { const v = SF.resolveVolumes(w.schema, w.config); const tot = Object.values(v).reduce((a, b) => a + b, 0); if (!tot) return { ok: false, msg: 'Set at least one entity volume above zero.' }; if (tot > 500000) return { ok: false, msg: 'Browser generation is limited to 500,000 records per run.' }; if (w.config.startDate > w.config.endDate) return { ok: false, msg: 'Start date must be before end date.' }; if (!w.config.formats.length) return { ok: false, msg: 'Choose at least one output format.' }; }
@@ -139,11 +140,12 @@ SF.stepCheck = (s) => {
   return { ok: true };
 };
 Object.assign(SF.act, {
-  goStep: (el) => { const w = W(); const n = +el.dataset.step; if (n <= w.maxStep) { w.step = n; SF.state.navKey = 'new'; SF.persist(); SF.render(); window.scrollTo({ top: 0 }); } },
-  prevStep: () => { const w = W(); if (w.step > 1) { w.step--; SF.state.navKey = 'new'; SF.persist(); SF.render(); window.scrollTo({ top: 0 }); } },
+  goStep: (el) => { const w = W(); const n = +el.dataset.step; if (w.source === 'files' && n > 1 && n < 5) return; if (n <= w.maxStep) { w.step = n; SF.state.navKey = 'new'; SF.persist(); SF.render(); window.scrollTo({ top: 0 }); } },
+  prevStep: () => { const w = W(); if (w.step > 1) { w.step = w.source === 'files' && w.step === 5 ? 1 : w.step - 1; SF.state.navKey = 'new'; SF.persist(); SF.render(); window.scrollTo({ top: 0 }); } },
   nextStep: () => {
     const w = W(); const v = SF.stepCheck(w.step);
     if (!v.ok) { SF.toast(v.msg, 'error'); return; }
+    if (w.source === 'files' && w.step === 1) { w.step = 5; w.maxStep = Math.max(w.maxStep, 5); SF.state.navKey = 'new'; SF.touch(); SF.render(); window.scrollTo({ top: 0 }); return; }
     if (w.step === 1 && w.schema) SF.initConfigForSchema(w);
     w.step++; w.maxStep = Math.max(w.maxStep, w.step); SF.state.navKey = 'new'; SF.touch(); SF.render(); window.scrollTo({ top: 0 });
   },
@@ -187,8 +189,8 @@ SF.step1 = () => {
     </section>
     <section class="section">
       <h3 class="sec">Schema source</h3>
-      ${pills([['import', 'Import a file'], ['sample', 'Start with a sample'], ['manual', 'Create manually']], w.source, 'setSource')}
-      ${w.source === 'import' ? `
+      ${pills([['import', 'Import a file'], ['files', 'Upload config + profile'], ['sample', 'Start with a sample'], ['manual', 'Create manually']], w.source, 'setSource')}
+      ${w.source === 'files' ? SF.bundleStep1HTML() : w.source === 'import' ? `
         <div class="field mt"><span class="lbl">Format</span>${pills(SF.FORMATS.map((f) => [f.key, f.name]), w.format, 'setFormat')}
           <span class="hint">${fmt.desc} Accepts ${fmt.ext.join(', ')}. <button class="link" data-act="loadExample" data-val="${fmt.key}">Load an example file</button> · <label class="check" style="font-size:12px;display:inline-flex"><input type="checkbox" ${w.pasteMode ? 'checked' : ''} data-bind="wizard.pasteMode"> Paste text instead</label></span></div>
         ${w.format === 'csv_dict' ? `<p class="small muted mt-s">Two files: a <b>data template</b> CSV whose header lists the columns, and a <b>data dictionary</b> CSV with one row per field (<span class="mono">field_name, data_type, required, unique, min, max, max_length, allowed_values, pattern</span>).</p>` : ''}
@@ -201,8 +203,8 @@ SF.step1 = () => {
       : w.source === 'manual' ? `<p class="small muted mt">Define entities, fields, relationships and rules yourself. We start you with one entity and a primary key.</p><button class="btn primary" data-act="createManual">${I('plus', 15)} Create empty schema</button>`
       : `<div class="field mt"><span class="lbl">Sample</span>${pills(SF.SAMPLE_META.map((m) => [m.key, m.name]), w.sampleKey, 'setSample')}<span class="hint">${esc(SF.SAMPLE_META.find((m) => m.key === w.sampleKey).desc)}</span></div><div class="mt"><button class="btn primary" data-act="useSample">${I('sparkle', 15)} Use this sample</button></div>`}
     </section>
-    ${w.processing ? `<section class="section" data-region="proc" aria-live="polite">${SF.regions.proc()}</section>` : ''}
-    ${w.importResult && w.schema && (!w.processing || w.processing.status === 'done') ? SF.importResultsHTML() : ''}
+    ${w.source !== 'files' && w.processing ? `<section class="section" data-region="proc" aria-live="polite">${SF.regions.proc()}</section>` : ''}
+    ${w.source !== 'files' && w.importResult && w.schema && (!w.processing || w.processing.status === 'done') ? SF.importResultsHTML() : ''}
   </div>`;
 };
 SF.importResultsHTML = () => {
