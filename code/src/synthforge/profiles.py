@@ -83,6 +83,53 @@ def load_profile(raw_config: dict[str, Any], config_path: str | Path | None = No
     return Profile.from_dict({"profile_id": name, **BUILT_IN[name]}, "built-in")
 
 
+PROFILE_PCT_KEYS = ("bad_pct", "anomaly_pct", "boundary_valid_pct")
+
+
+def profile_problems(data: Any) -> list[str]:
+    """Why an uploaded document is not a usable profile; an empty list means it is one.
+
+    A profile is a JSON object with a profile_id, a quality_mix holding at least one of
+    bad_pct, anomaly_pct and boundary_valid_pct as numbers from 0 to 100, and optionally
+    suggested_defects: a list of {"defect_id": <an id from the defect catalogue>, ...}.
+    Profile.from_dict itself is lenient (it fills gaps for built-in profiles), so uploads are
+    checked here first: a wrong file, an unfilled template or an unknown defect must be refused,
+    not silently turned into an empty "custom" profile."""
+    from .mutation.catalog import CATALOG          # here, to keep this module free of import cycles
+
+    if not isinstance(data, dict):
+        return ["it is not a JSON object"]
+    problems: list[str] = []
+    looks_like_config = any(key in data for key in ("volume", "schema", "defects", "outputs"))
+    profile_id = data.get("profile_id")
+    if not isinstance(profile_id, str) or not profile_id.strip():
+        problems.append("it has no profile_id"
+                        + (" (it looks like a generation config: upload that in the config slot)" if looks_like_config
+                           else ""))
+    mix = data.get("quality_mix")
+    if not isinstance(mix, dict):
+        problems.append("it has no quality_mix object")
+    else:
+        given = [key for key in PROFILE_PCT_KEYS if key in mix]
+        if not given:
+            problems.append(f"quality_mix has none of {', '.join(PROFILE_PCT_KEYS)}")
+        for key in given:
+            value = mix[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
+                problems.append(f"quality_mix.{key} must be a number from 0 to 100, not {json.dumps(value)}")
+    suggested = data.get("suggested_defects", [])
+    if not isinstance(suggested, list):
+        problems.append("suggested_defects must be a list")
+    else:
+        for i, item in enumerate(suggested):
+            defect_id = item.get("defect_id") if isinstance(item, dict) else None
+            if not isinstance(defect_id, str) or not defect_id:
+                problems.append(f"suggested_defects[{i}] has no defect_id")
+            elif defect_id not in CATALOG:
+                problems.append(f"suggested_defects[{i}] names an unknown defect {defect_id}")
+    return problems
+
+
 GENERATION_SETTINGS = ("optional_field_null_rate",)
 
 

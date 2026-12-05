@@ -1,0 +1,20 @@
+# Allow-list: the build context holds only what the Dockerfile copies.
+# Everything else (venv/, build/, out/, .git, caches, .env, node_modules, docs, artifacts) stays out.
+*
+
+!code/requirements.txt
+!code/src/
+!code/frontend/
+!code/test/
+!docs/Data and FAQs/UC08_SynthForge_Sample_Data.zip
+
+# Never ship caches, local environments or secrets, even inside allowed folders.
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/node_modules
+**/.venv
+**/venv
+**/.env
+**/.DS_Store

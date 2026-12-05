@@ -1,0 +1,347 @@
+{
+  "request_id": "req_c8axkzg",
+  "submitted_at": "2026-12-05T22:40:54.696Z",
+  "client": {
+    "app": "synthforge-web",
+    "version": "1.0"
+  },
+  "project": {
+    "id": "prj_negp9fm",
+    "name": "Garden plots one-to-one",
+    "description": "",
+    "use_case": "relational_etl"
+  },
+  "schema": {
+    "source": "import",
+    "source_format": "sql",
+    "source_files": [
+      {
+        "role": "schema",
+        "filename": "garden_plots.sql",
+        "content": "CREATE TABLE owners (\n  owner_id    INTEGER PRIMARY KEY,\n  nickname    VARCHAR(40) NOT NULL\n);\nCREATE TABLE garden_plots (\n  plot_id     VARCHAR(9) NOT NULL,\n  owner_id    INTEGER NOT NULL,\n  plot_size   INTEGER NOT NULL CHECK (plot_size BETWEEN 4 AND 40),\n  CONSTRAINT pk_garden_plots PRIMARY KEY (plot_id),\n  CONSTRAINT uq_plot_owner UNIQUE (owner_id),\n  CONSTRAINT fk_plot_owner FOREIGN KEY (owner_id) REFERENCES owners (owner_id)\n);\n"
+      }
+    ],
+    "canonical": {
+      "canonical_version": "1.0",
+      "name": "Imported SQL schema",
+      "source_format": "sql",
+      "entities": [
+        {
+          "name": "owners",
+          "description": "",
+          "fields": [
+            {
+              "name": "owner_id",
+              "type": "integer",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "nickname",
+              "type": "string",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 40,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        },
+        {
+          "name": "garden_plots",
+          "description": "",
+          "fields": [
+            {
+              "name": "plot_id",
+              "type": "string",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 9,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "owner_id",
+              "type": "integer",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "plot_size",
+              "type": "integer",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 4,
+              "max": 40,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "cardinality": "1:N",
+          "optional": false,
+          "child": "garden_plots",
+          "childField": "owner_id",
+          "parent": "owners",
+          "parentField": "owner_id"
+        }
+      ],
+      "rules": [],
+      "warnings": [],
+      "unsupported": []
+    }
+  },
+  "generation_config": {
+    "config_version": "1.0",
+    "project": {
+      "name": "Garden plots one-to-one",
+      "description": "",
+      "use_case": "relational_etl"
+    },
+    "schema_ref": {
+      "name": "Imported SQL schema",
+      "source_format": "sql",
+      "canonical_version": "1.0",
+      "fingerprint": "171dc560c38c4602"
+    },
+    "random_seed": 20261205,
+    "locale": "en-US",
+    "date_range": {
+      "start": "2026-01-01",
+      "end": "2026-11-30"
+    },
+    "seasonality": "none",
+    "output_formats": [
+      "csv",
+      "json"
+    ],
+    "total_records": 600,
+    "entities": [
+      {
+        "entity": "owners",
+        "volume_mode": "fixed",
+        "count": 150,
+        "resolved_count": 150
+      },
+      {
+        "entity": "garden_plots",
+        "volume_mode": "ratio",
+        "parent_entity": "owners",
+        "records_per_parent": 3,
+        "resolved_count": 450
+      }
+    ],
+    "distributions": [
+      {
+        "entity": "owners",
+        "field": "owner_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "owners",
+        "field": "nickname",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "garden_plots",
+        "field": "plot_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "garden_plots",
+        "field": "owner_id",
+        "distribution": "relationship",
+        "params": {
+          "parent_entity": "owners",
+          "parent_field": "owner_id"
+        }
+      },
+      {
+        "entity": "garden_plots",
+        "field": "plot_size",
+        "distribution": "auto",
+        "params": {}
+      }
+    ]
+  },
+  "profile": {
+    "profile_version": "1.0",
+    "pack_id": "PK-CD3F5887",
+    "profile": "mixed",
+    "profile_name": "Mixed Quality",
+    "random_seed": 20261205,
+    "quality_mix": {
+      "valid_pct": 85,
+      "invalid_pct": 10,
+      "anomalous_pct": 5
+    },
+    "rules": [
+      {
+        "config_rule_id": "def_ezszmju",
+        "defect_id": "null_values",
+        "defect_name": "Null values",
+        "case_class": "invalid",
+        "category": "COMPLETENESS",
+        "enabled": true,
+        "target": {
+          "entity": "garden_plots",
+          "field": "plot_size"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 22,
+          "resolved_count": 22
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "nullStyle": "null"
+        },
+        "expected_check": "not_null",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_bxt0yns",
+        "defect_id": "out_of_range",
+        "defect_name": "Out-of-range values",
+        "case_class": "invalid",
+        "category": "VALIDITY",
+        "enabled": true,
+        "target": {
+          "entity": "garden_plots",
+          "field": "plot_size"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 22,
+          "resolved_count": 22
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "direction": "both",
+          "spread": 25
+        },
+        "expected_check": "range_check",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_dlhd17f",
+        "defect_id": "duplicate_pk",
+        "defect_name": "Duplicate primary keys",
+        "case_class": "invalid",
+        "category": "UNIQUENESS",
+        "enabled": true,
+        "target": {
+          "entity": "owners",
+          "field": "owner_id"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 15,
+          "resolved_count": 15
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "refExisting": true
+        },
+        "expected_check": "pk_unique",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_vsn7jkk",
+        "defect_id": "value_outlier",
+        "defect_name": "Value outliers",
+        "case_class": "anomalous",
+        "category": "STATISTICAL ANOMALIES",
+        "enabled": true,
+        "target": {
+          "entity": "garden_plots",
+          "field": "plot_size"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 22,
+          "resolved_count": 22
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "severity": "strong",
+          "side": "high"
+        },
+        "expected_check": "zscore_monitor",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      }
+    ]
+  }
+}

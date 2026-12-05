@@ -1,0 +1,212 @@
+{
+  "request_id": "req_wn4lzqj",
+  "submitted_at": "2026-12-05T22:40:54.676Z",
+  "client": {
+    "app": "synthforge-web",
+    "version": "1.0"
+  },
+  "project": {
+    "id": "prj_negp9fm",
+    "name": "Hand-built schema",
+    "description": "",
+    "use_case": "relational_etl"
+  },
+  "schema": {
+    "source": "manual",
+    "source_format": "manual",
+    "source_files": [],
+    "canonical": {
+      "canonical_version": "1.0",
+      "name": "Hand-built schema",
+      "source_format": "manual",
+      "entities": [
+        {
+          "name": "records",
+          "description": "",
+          "fields": [
+            {
+              "name": "id",
+              "type": "integer",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "semantic": "person.full_name",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 80,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "created_at",
+              "type": "datetime",
+              "semantic": "datetime.timestamp",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        }
+      ],
+      "relationships": [],
+      "rules": [],
+      "warnings": [],
+      "unsupported": []
+    }
+  },
+  "generation_config": {
+    "config_version": "1.0",
+    "project": {
+      "name": "Hand-built schema",
+      "description": "",
+      "use_case": "relational_etl"
+    },
+    "schema_ref": {
+      "name": "Hand-built schema",
+      "source_format": "canonical",
+      "canonical_version": "1.0",
+      "fingerprint": "2cec53aa5b7bf4d4"
+    },
+    "random_seed": 20261205,
+    "locale": "en-US",
+    "date_range": {
+      "start": "2026-01-01",
+      "end": "2026-11-30"
+    },
+    "seasonality": "none",
+    "output_formats": [
+      "csv",
+      "json"
+    ],
+    "total_records": 40,
+    "entities": [
+      {
+        "entity": "records",
+        "volume_mode": "fixed",
+        "count": 40,
+        "resolved_count": 40
+      }
+    ],
+    "distributions": [
+      {
+        "entity": "records",
+        "field": "id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "records",
+        "field": "name",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "records",
+        "field": "created_at",
+        "distribution": "auto",
+        "params": {}
+      }
+    ]
+  },
+  "profile": {
+    "profile_version": "1.0",
+    "pack_id": "PK-57F4CE4C",
+    "profile": "mixed",
+    "profile_name": "Mixed Quality",
+    "random_seed": 20261205,
+    "quality_mix": {
+      "valid_pct": 85,
+      "invalid_pct": 10,
+      "anomalous_pct": 5
+    },
+    "rules": [
+      {
+        "config_rule_id": "def_reqwj3w",
+        "defect_id": "null_values",
+        "defect_name": "Null values",
+        "case_class": "invalid",
+        "category": "COMPLETENESS",
+        "enabled": true,
+        "target": {
+          "entity": "records",
+          "field": "name"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 2,
+          "resolved_count": 2
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "nullStyle": "null"
+        },
+        "expected_check": "not_null",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_v3n6pxw",
+        "defect_id": "duplicate_pk",
+        "defect_name": "Duplicate primary keys",
+        "case_class": "invalid",
+        "category": "UNIQUENESS",
+        "enabled": true,
+        "target": {
+          "entity": "records",
+          "field": "id"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 2,
+          "resolved_count": 2
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "refExisting": true
+        },
+        "expected_check": "pk_unique",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      }
+    ]
+  }
+}

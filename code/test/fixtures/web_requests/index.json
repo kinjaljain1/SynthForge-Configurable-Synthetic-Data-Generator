@@ -1,0 +1,182 @@
+[
+  {
+    "name": "sample_retail__mixed",
+    "profile": "mixed",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 4,
+    "total_records": 520,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_banking__negative",
+    "profile": "negative",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 5,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_shipment__anomaly",
+    "profile": "anomaly",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 5,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_shipment__custom",
+    "profile": "custom",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 4,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_customer_api__boundary",
+    "profile": "boundary",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 2,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_sql__mixed",
+    "profile": "mixed",
+    "source": "import",
+    "source_format": "sql",
+    "rules": 4,
+    "total_records": 520,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_json_schema__all_valid",
+    "profile": "all_valid",
+    "source": "import",
+    "source_format": "json_schema",
+    "rules": 0,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_json_schema__sparse",
+    "profile": "sparse",
+    "source": "import",
+    "source_format": "json_schema",
+    "rules": 3,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_openapi__schema_drift",
+    "profile": "schema_drift",
+    "source": "import",
+    "source_format": "openapi",
+    "rules": 2,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_csv_dict__mixed",
+    "profile": "mixed",
+    "source": "import",
+    "source_format": "csv_dict",
+    "rules": 4,
+    "total_records": 40,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_canonical__high_volume",
+    "profile": "high_volume",
+    "source": "import",
+    "source_format": "canonical",
+    "rules": 2,
+    "total_records": 800,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "manual__mixed",
+    "profile": "mixed",
+    "source": "manual",
+    "source_format": "manual",
+    "rules": 2,
+    "total_records": 40,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_retail__distributions",
+    "profile": "mixed",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 4,
+    "total_records": 520,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_shipment__distributions",
+    "profile": "mixed",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 4,
+    "total_records": 160,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_retail__careful_distributions",
+    "profile": "mixed",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 4,
+    "total_records": 520,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_sql__one_to_one_total_600",
+    "profile": "mixed",
+    "source": "import",
+    "source_format": "sql",
+    "rules": 2,
+    "total_records": 602,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "import_sql__one_to_one_table_unique_600",
+    "profile": "mixed",
+    "source": "import",
+    "source_format": "sql",
+    "rules": 4,
+    "total_records": 600,
+    "step4_ok": true,
+    "step4_msg": null
+  },
+  {
+    "name": "sample_retail__all_formats",
+    "profile": "mixed",
+    "source": "sample",
+    "source_format": "sample",
+    "rules": 4,
+    "total_records": 520,
+    "step4_ok": true,
+    "step4_msg": null
+  }
+]

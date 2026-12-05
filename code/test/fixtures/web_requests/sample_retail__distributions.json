@@ -1,0 +1,859 @@
+{
+  "request_id": "req_0lf82wa",
+  "submitted_at": "2026-12-05T22:40:54.680Z",
+  "client": {
+    "app": "synthforge-web",
+    "version": "1.0"
+  },
+  "project": {
+    "id": "prj_negp9fm",
+    "name": "Sample retail",
+    "description": "",
+    "use_case": "relational_etl"
+  },
+  "schema": {
+    "source": "sample",
+    "source_format": "sample",
+    "source_files": [],
+    "canonical": {
+      "canonical_version": "1.0",
+      "name": "Retail Orders",
+      "source_format": "sample",
+      "entities": [
+        {
+          "name": "customers",
+          "description": "Registered retail customers",
+          "fields": [
+            {
+              "name": "customer_id",
+              "type": "integer",
+              "semantic": "identifier.customer",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "full_name",
+              "type": "string",
+              "semantic": "person.full_name",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 80,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "email",
+              "type": "string",
+              "semantic": "person.email",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 120,
+              "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "age",
+              "type": "integer",
+              "semantic": "person.age",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 18,
+              "max": 90,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "account_type",
+              "type": "enum",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "STANDARD",
+                "PREMIUM",
+                "BUSINESS"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "city",
+              "type": "string",
+              "semantic": "address.city",
+              "required": false,
+              "nullable": true,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 60,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "created_at",
+              "type": "datetime",
+              "semantic": "datetime.timestamp",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        },
+        {
+          "name": "orders",
+          "description": "Customer orders",
+          "fields": [
+            {
+              "name": "order_id",
+              "type": "integer",
+              "semantic": "identifier.order",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "customer_id",
+              "type": "integer",
+              "semantic": "identifier.customer",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "order_date",
+              "type": "datetime",
+              "semantic": "datetime.date",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "status",
+              "type": "enum",
+              "semantic": "code.status",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "PLACED",
+                "SHIPPED",
+                "DELIVERED",
+                "CANCELLED",
+                "RETURNED"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "payment_method",
+              "type": "enum",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "CARD",
+                "UPI",
+                "NETBANKING",
+                "COD"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "delivered_at",
+              "type": "datetime",
+              "semantic": "generic",
+              "required": false,
+              "nullable": true,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "total_amount",
+              "type": "decimal",
+              "semantic": "finance.currency_amount",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 0,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        },
+        {
+          "name": "order_items",
+          "description": "Line items for each order",
+          "fields": [
+            {
+              "name": "item_id",
+              "type": "integer",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "order_id",
+              "type": "integer",
+              "semantic": "identifier.order",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "sku",
+              "type": "string",
+              "semantic": "commerce.sku",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^SKU-\\d{5}$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": "SKU-#####"
+            },
+            {
+              "name": "product_name",
+              "type": "string",
+              "semantic": "commerce.product_name",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 100,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "quantity",
+              "type": "integer",
+              "semantic": "commerce.quantity",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 1,
+              "max": 10,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "unit_price",
+              "type": "decimal",
+              "semantic": "commerce.unit_price",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 1,
+              "max": 2500,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "line_total",
+              "type": "decimal",
+              "semantic": "finance.currency_amount",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 0,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "cardinality": "1:N",
+          "optional": false,
+          "parent": "customers",
+          "parentField": "customer_id",
+          "child": "orders",
+          "childField": "customer_id"
+        },
+        {
+          "cardinality": "1:N",
+          "optional": false,
+          "parent": "orders",
+          "parentField": "order_id",
+          "child": "order_items",
+          "childField": "order_id"
+        }
+      ],
+      "rules": [
+        {
+          "enabled": true,
+          "type": "derived",
+          "entity": "order_items",
+          "target": "line_total",
+          "expression": "quantity * unit_price",
+          "description": "Line total equals quantity × unit price"
+        },
+        {
+          "enabled": true,
+          "type": "aggregate",
+          "entity": "orders",
+          "target": "total_amount",
+          "expression": "SUM(order_items.line_total)",
+          "description": "Order total equals the sum of its line totals"
+        },
+        {
+          "enabled": true,
+          "type": "condition",
+          "entity": "orders",
+          "when": {
+            "field": "status",
+            "op": "=",
+            "value": "DELIVERED"
+          },
+          "then": {
+            "field": "delivered_at",
+            "op": "not_null",
+            "value": ""
+          },
+          "description": "Delivered orders must have a delivery timestamp"
+        },
+        {
+          "enabled": true,
+          "type": "condition",
+          "entity": "orders",
+          "when": {
+            "field": "status",
+            "op": "in",
+            "value": "PLACED,CANCELLED"
+          },
+          "then": {
+            "field": "delivered_at",
+            "op": "is_null",
+            "value": ""
+          },
+          "description": "Undelivered orders cannot have a delivery timestamp"
+        },
+        {
+          "enabled": true,
+          "type": "cross_field",
+          "entity": "orders",
+          "left": "delivered_at",
+          "op": ">=",
+          "right": "order_date",
+          "description": "Delivery happens on or after the order date"
+        }
+      ],
+      "warnings": [],
+      "unsupported": []
+    }
+  },
+  "generation_config": {
+    "config_version": "1.0",
+    "project": {
+      "name": "Sample retail",
+      "description": "",
+      "use_case": "relational_etl"
+    },
+    "schema_ref": {
+      "name": "Retail Orders",
+      "source_format": "canonical",
+      "canonical_version": "1.0",
+      "fingerprint": "724a721db926ee07"
+    },
+    "random_seed": 20261205,
+    "locale": "en-US",
+    "date_range": {
+      "start": "2026-01-01",
+      "end": "2026-11-30"
+    },
+    "seasonality": "none",
+    "output_formats": [
+      "csv",
+      "json"
+    ],
+    "total_records": 520,
+    "entities": [
+      {
+        "entity": "customers",
+        "volume_mode": "fixed",
+        "count": 40,
+        "resolved_count": 40
+      },
+      {
+        "entity": "orders",
+        "volume_mode": "ratio",
+        "parent_entity": "customers",
+        "records_per_parent": 3,
+        "resolved_count": 120
+      },
+      {
+        "entity": "order_items",
+        "volume_mode": "ratio",
+        "parent_entity": "orders",
+        "records_per_parent": 3,
+        "resolved_count": 360
+      }
+    ],
+    "distributions": [
+      {
+        "entity": "customers",
+        "field": "customer_id",
+        "distribution": "sequential",
+        "params": {
+          "start": 1,
+          "step": 1
+        }
+      },
+      {
+        "entity": "customers",
+        "field": "full_name",
+        "distribution": "pattern",
+        "params": {
+          "pattern": "ABC-####"
+        }
+      },
+      {
+        "entity": "customers",
+        "field": "email",
+        "distribution": "constant",
+        "params": {
+          "value": "FIXED"
+        }
+      },
+      {
+        "entity": "customers",
+        "field": "age",
+        "distribution": "uniform",
+        "params": {
+          "min": 18,
+          "max": 90
+        }
+      },
+      {
+        "entity": "customers",
+        "field": "account_type",
+        "distribution": "weighted",
+        "params": {
+          "weights": {
+            "STANDARD": 33.3,
+            "PREMIUM": 33.3,
+            "BUSINESS": 33.3
+          }
+        }
+      },
+      {
+        "entity": "customers",
+        "field": "city",
+        "distribution": "weighted",
+        "params": {
+          "categories": "alpha, beta, gamma"
+        }
+      },
+      {
+        "entity": "customers",
+        "field": "created_at",
+        "distribution": "uniform",
+        "params": {}
+      },
+      {
+        "entity": "orders",
+        "field": "order_id",
+        "distribution": "pattern",
+        "params": {
+          "pattern": "ABC-####"
+        }
+      },
+      {
+        "entity": "orders",
+        "field": "customer_id",
+        "distribution": "relationship",
+        "params": {
+          "parent_entity": "customers",
+          "parent_field": "customer_id"
+        }
+      },
+      {
+        "entity": "orders",
+        "field": "order_date",
+        "distribution": "skewed",
+        "params": {}
+      },
+      {
+        "entity": "orders",
+        "field": "status",
+        "distribution": "uniform",
+        "params": {}
+      },
+      {
+        "entity": "orders",
+        "field": "payment_method",
+        "distribution": "constant",
+        "params": {
+          "value": "CARD"
+        }
+      },
+      {
+        "entity": "orders",
+        "field": "delivered_at",
+        "distribution": "sequential",
+        "params": {
+          "stepMinutes": 60
+        }
+      },
+      {
+        "entity": "orders",
+        "field": "total_amount",
+        "distribution": "uniform",
+        "params": {
+          "min": 0,
+          "max": 10000
+        }
+      },
+      {
+        "entity": "order_items",
+        "field": "item_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "order_items",
+        "field": "order_id",
+        "distribution": "relationship",
+        "params": {
+          "parent_entity": "orders",
+          "parent_field": "order_id"
+        }
+      },
+      {
+        "entity": "order_items",
+        "field": "sku",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "order_items",
+        "field": "product_name",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "order_items",
+        "field": "quantity",
+        "distribution": "normal",
+        "params": {
+          "mean": 5.5,
+          "std": 1.5
+        }
+      },
+      {
+        "entity": "order_items",
+        "field": "unit_price",
+        "distribution": "normal",
+        "params": {
+          "mean": 1250.5,
+          "std": 416.5
+        }
+      },
+      {
+        "entity": "order_items",
+        "field": "line_total",
+        "distribution": "skewed",
+        "params": {
+          "min": 0,
+          "max": 10000,
+          "skew": 2.4
+        }
+      }
+    ]
+  },
+  "profile": {
+    "profile_version": "1.0",
+    "pack_id": "PK-3318A04D",
+    "profile": "mixed",
+    "profile_name": "Mixed Quality",
+    "random_seed": 20261205,
+    "quality_mix": {
+      "valid_pct": 85,
+      "invalid_pct": 10,
+      "anomalous_pct": 5
+    },
+    "rules": [
+      {
+        "config_rule_id": "def_xlo5140",
+        "defect_id": "null_values",
+        "defect_name": "Null values",
+        "case_class": "invalid",
+        "category": "COMPLETENESS",
+        "enabled": true,
+        "target": {
+          "entity": "order_items",
+          "field": "sku"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 36,
+          "resolved_count": 36
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "nullStyle": "null"
+        },
+        "expected_check": "not_null",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_cckxe3w",
+        "defect_id": "out_of_range",
+        "defect_name": "Out-of-range values",
+        "case_class": "invalid",
+        "category": "VALIDITY",
+        "enabled": true,
+        "target": {
+          "entity": "orders",
+          "field": "total_amount"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 12,
+          "resolved_count": 12
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "direction": "both",
+          "spread": 25
+        },
+        "expected_check": "range_check",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_ug8o13h",
+        "defect_id": "duplicate_pk",
+        "defect_name": "Duplicate primary keys",
+        "case_class": "invalid",
+        "category": "UNIQUENESS",
+        "enabled": true,
+        "target": {
+          "entity": "customers",
+          "field": "customer_id"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 4,
+          "resolved_count": 4
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "refExisting": true
+        },
+        "expected_check": "pk_unique",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_2h3r7rr",
+        "defect_id": "value_outlier",
+        "defect_name": "Value outliers",
+        "case_class": "anomalous",
+        "category": "STATISTICAL ANOMALIES",
+        "enabled": true,
+        "target": {
+          "entity": "order_items",
+          "field": "quantity"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 18,
+          "resolved_count": 18
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "severity": "strong",
+          "side": "high"
+        },
+        "expected_check": "zscore_monitor",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,509 @@
+{
+  "request_id": "req_c8axkzg",
+  "submitted_at": "2026-12-05T22:40:54.648Z",
+  "client": {
+    "app": "synthforge-web",
+    "version": "1.0"
+  },
+  "project": {
+    "id": "prj_negp9fm",
+    "name": "Sample customer_api",
+    "description": "",
+    "use_case": "relational_etl"
+  },
+  "schema": {
+    "source": "sample",
+    "source_format": "sample",
+    "source_files": [],
+    "canonical": {
+      "canonical_version": "1.0",
+      "name": "Customer API",
+      "source_format": "sample",
+      "entities": [
+        {
+          "name": "customers",
+          "description": "",
+          "fields": [
+            {
+              "name": "id",
+              "type": "uuid",
+              "semantic": "identifier.customer",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "first_name",
+              "type": "string",
+              "semantic": "person.first_name",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 40,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "last_name",
+              "type": "string",
+              "semantic": "person.last_name",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 40,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "email",
+              "type": "string",
+              "semantic": "person.email",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "phone",
+              "type": "string",
+              "semantic": "person.phone",
+              "required": false,
+              "nullable": true,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 20,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "status",
+              "type": "enum",
+              "semantic": "code.status",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "ACTIVE",
+                "SUSPENDED",
+                "CLOSED"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "created_at",
+              "type": "datetime",
+              "semantic": "datetime.timestamp",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        },
+        {
+          "name": "addresses",
+          "description": "",
+          "fields": [
+            {
+              "name": "address_id",
+              "type": "integer",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "customer_id",
+              "type": "uuid",
+              "semantic": "identifier.customer",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "line1",
+              "type": "string",
+              "semantic": "address.street",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 120,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "city",
+              "type": "string",
+              "semantic": "address.city",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "postal_code",
+              "type": "string",
+              "semantic": "address.postal_code",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^\\d{5}$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": "#####"
+            },
+            {
+              "name": "country",
+              "type": "enum",
+              "semantic": "address.country",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "US",
+                "IN",
+                "GB"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "is_primary",
+              "type": "boolean",
+              "semantic": "boolean.flag",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "cardinality": "1:N",
+          "optional": false,
+          "parent": "customers",
+          "parentField": "id",
+          "child": "addresses",
+          "childField": "customer_id"
+        }
+      ],
+      "rules": [],
+      "warnings": [],
+      "unsupported": []
+    }
+  },
+  "generation_config": {
+    "config_version": "1.0",
+    "project": {
+      "name": "Sample customer_api",
+      "description": "",
+      "use_case": "relational_etl"
+    },
+    "schema_ref": {
+      "name": "Customer API",
+      "source_format": "canonical",
+      "canonical_version": "1.0",
+      "fingerprint": "922beae5bd313344"
+    },
+    "random_seed": 20261205,
+    "locale": "en-US",
+    "date_range": {
+      "start": "2026-01-01",
+      "end": "2026-11-30"
+    },
+    "seasonality": "none",
+    "output_formats": [
+      "csv",
+      "json"
+    ],
+    "total_records": 160,
+    "entities": [
+      {
+        "entity": "customers",
+        "volume_mode": "fixed",
+        "count": 40,
+        "resolved_count": 40
+      },
+      {
+        "entity": "addresses",
+        "volume_mode": "ratio",
+        "parent_entity": "customers",
+        "records_per_parent": 3,
+        "resolved_count": 120
+      }
+    ],
+    "distributions": [
+      {
+        "entity": "customers",
+        "field": "id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "customers",
+        "field": "first_name",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "customers",
+        "field": "last_name",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "customers",
+        "field": "email",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "customers",
+        "field": "phone",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "customers",
+        "field": "status",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "customers",
+        "field": "created_at",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "addresses",
+        "field": "address_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "addresses",
+        "field": "customer_id",
+        "distribution": "relationship",
+        "params": {
+          "parent_entity": "customers",
+          "parent_field": "id"
+        }
+      },
+      {
+        "entity": "addresses",
+        "field": "line1",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "addresses",
+        "field": "city",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "addresses",
+        "field": "postal_code",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "addresses",
+        "field": "country",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "addresses",
+        "field": "is_primary",
+        "distribution": "auto",
+        "params": {}
+      }
+    ]
+  },
+  "profile": {
+    "profile_version": "1.0",
+    "pack_id": "PK-2D2E451D",
+    "profile": "boundary",
+    "profile_name": "Boundary Testing",
+    "random_seed": 20261205,
+    "quality_mix": {
+      "valid_pct": 100,
+      "invalid_pct": 0,
+      "anomalous_pct": 0
+    },
+    "rules": [
+      {
+        "config_rule_id": "def_dlhd17f",
+        "defect_id": "boundary_values",
+        "defect_name": "Boundary values",
+        "case_class": "boundary",
+        "category": "BOUNDARY",
+        "enabled": true,
+        "target": {
+          "entity": "addresses",
+          "field": "line1"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 12,
+          "resolved_count": 12
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "edge": "both"
+        },
+        "expected_check": "range_check (expected to pass)",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_vsn7jkk",
+        "defect_id": "boundary_values",
+        "defect_name": "Boundary values",
+        "case_class": "boundary",
+        "category": "BOUNDARY",
+        "enabled": true,
+        "target": {
+          "entity": "customers",
+          "field": "first_name"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 4,
+          "resolved_count": 4
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "edge": "both"
+        },
+        "expected_check": "range_check (expected to pass)",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      }
+    ]
+  }
+}

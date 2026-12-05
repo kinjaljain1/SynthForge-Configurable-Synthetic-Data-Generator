@@ -33,8 +33,8 @@ from typing import Any
 from ..canonical import CanonicalSchema
 from ..converters import Hints, convert_text, detect_format
 from ..generator import GenerationConfig
-from ..pipeline import run
-from ..profiles import Profile
+from ..pipeline import SchemaFile, run
+from ..profiles import Profile, profile_problems
 
 CONFIG_KEYS = {"seed", "volume", "defects", "quality_mix", "distributions", "boundary_cases", "outputs", "mode",
                "config_id", "config_version", "date_range", "schema", "pipeline", "api"}
@@ -266,12 +266,28 @@ def anomaly_requests(config: dict[str, Any]) -> list[str]:
     return found
 
 
+def _profile_json(profile_file: UploadedFile) -> dict[str, Any]:
+    """The uploaded profile as a checked JSON object, or an UploadError saying what is wrong with it."""
+    shape = "a profile JSON is an object with profile_id, quality_mix and suggested_defects"
+    try:
+        data = json.loads(profile_file.text)
+    except (ValueError, UnicodeDecodeError):
+        raise UploadError(f"{profile_file.name} is not a profile: it is not valid JSON ({shape})") from None
+    problems = profile_problems(data)
+    if problems:
+        raise UploadError(f"{profile_file.name} is not a valid profile: {'; '.join(problems)} ({shape})")
+    return data
+
+
 def read_profile(profile_file: UploadedFile | None, config: dict[str, Any]) -> tuple[Profile, list[str]]:
     """The profile the run uses, and notes about it.
 
     A profile is needed only when the config asks for defects or anomalies; then it must be
     uploaded, as there is no built-in or default profile. When the config asks for valid data
-    only, no profile is used at all (Profile.none()), and an uploaded one is ignored with a note."""
+    only, no profile is used at all (Profile.none()), and an uploaded one is ignored with a note.
+    An uploaded profile is always checked first (profile_problems), used or not: a wrong file in
+    the profile slot is refused rather than silently ignored or read as an empty profile."""
+    data = _profile_json(profile_file) if profile_file is not None else None
     asked = anomaly_requests(config)
     if not asked:
         ignored = [(f"{profile_file.name} not used: the config asks for no defects or anomalies, so no profile "
@@ -282,14 +298,7 @@ def read_profile(profile_file: UploadedFile | None, config: dict[str, Any]) -> t
         hint = f" (the config names {PurePosixPath(str(named)).name})" if named else ""
         raise UploadError(f"the config asks for defects or anomalies ({', '.join(asked)}), so it needs a profile: "
                           f"upload a profile JSON in the profile slot{hint}")
-    try:
-        data = json.loads(profile_file.text)
-        if not isinstance(data, dict):
-            raise TypeError("not a JSON object")
-        profile = Profile.from_dict(data, profile_file.name)
-    except (ValueError, UnicodeDecodeError, AttributeError, TypeError):
-        raise UploadError(f"{profile_file.name} is not a profile JSON (an object with profile_id, quality_mix "
-                          "and suggested_defects)") from None
+    profile = Profile.from_dict(data, profile_file.name)
     notes = [f"profile {profile.profile_id} from {profile_file.name}"]
     named = config.get("profile")
     if named and str(named) != profile.profile_id:
@@ -330,8 +339,12 @@ def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile],
     config = GenerationConfig.from_dict(raw)
     pack_id = str(raw.get("config_id") or run_id)
     out = folder / "output"
+    # the schema file the run used, for its hash in the manifest; named as the config names it when it is that file
+    named = raw.get("schema", {}).get("path") if isinstance(raw.get("schema"), dict) else None
+    label = str(named) if named and PurePosixPath(str(named)).name == main.upload.name else main.upload.name
+    schema_file = SchemaFile(inputs / main.upload.name, label)
     result = run(schema, config, out, formats=formats, profile=profile, config_path=config_path, pack_id=pack_id,
-                 drift_schemas={target: r.schema for target, r in choice.drift.items()})
+                 schema_file=schema_file, drift_schemas={target: r.schema for target, r in choice.drift.items()})
 
     steps = [
         f"schema {main.upload.name} read as {main.format}"

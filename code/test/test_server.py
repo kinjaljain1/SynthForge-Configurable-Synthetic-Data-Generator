@@ -2,6 +2,7 @@
 through the real pipeline. A job must finish, its ledger must match the validator, and the
 results must have the shape the web app reads (summary, quality_report.sections, artifacts)."""
 import csv
+import hashlib
 import io
 import json
 import zipfile
@@ -144,9 +145,66 @@ def test_bad_requests_get_a_clear_422(client):
         translate({"schema": {"source": "sample"}, "generation_config": {}, "profile": {}})
 
 
-def test_the_web_app_is_served(client):
-    r = client.get("/api/v1/health")
-    assert r.status_code == 200 and r.json()["status"] == "ok"
+def test_the_health_routes_answer(client):
+    for path in ("/health", "/api/v1/health"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.json()["status"] == "ok", path
+
+
+def _template_marker() -> str:
+    """A line only the wizard's own template has (its API base meta tag), read from the template itself."""
+    from synthforge.server.app import find_frontend
+    web = find_frontend()
+    assert web is not None, "code/frontend was not found"
+    template = (web / "src" / "index.template.html").read_text(encoding="utf-8")
+    marker = '<meta name="synthforge-api-base"'
+    assert marker in template
+    return marker
+
+
+@pytest.mark.parametrize("path", ["/", "/wizard"])
+def test_the_wizard_is_the_main_page(client, path):
+    r = client.get(path)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    page = r.text
+    assert _template_marker() in page and "SF.boot();" in page
+    assert "/*__CSS__*/" not in page and "/*__JS__*/" not in page        # styles and scripts were inlined
+    from synthforge.server.app import find_frontend
+    src = find_frontend() / "src"
+    first_js = sorted((src / "js").glob("*.js"))[0].read_text(encoding="utf-8").strip().splitlines()[0]
+    assert first_js in page
+    assert (src / "styles.css").read_text(encoding="utf-8").strip().splitlines()[0] in page
+    assert "<title>SynthForge · Upload and generate</title>" not in page   # not the old upload page
+
+
+def test_the_upload_page_moved_to_upload(client):
+    r = client.get("/upload")
+    assert r.status_code == 200
+    assert "1. Generation config" in r.text and "/api/v1/runs" in r.text and 'href="/"' in r.text
+
+
+def test_a_missing_wizard_gets_a_clear_page_not_an_error(tmp_path, monkeypatch):
+    """With no web app found, / and /wizard explain it (and point to /upload); the API still runs."""
+    monkeypatch.setenv("SYNTHFORGE_FRONTEND", str(tmp_path / "nowhere"))
+    bare = TestClient(create_app(wait=True))
+    for path in ("/", "/wizard"):
+        r = bare.get(path)
+        assert r.status_code == 503 and "web app was not found" in r.text and 'href="/upload"' in r.text
+    assert bare.get("/health").status_code == 200 and bare.get("/upload").status_code == 200
+
+
+def test_the_wizard_is_found_from_any_folder(tmp_path, monkeypatch):
+    """The lookup walks up from the server code, so the current folder does not matter."""
+    from synthforge.server.app import find_frontend
+    monkeypatch.delenv("SYNTHFORGE_FRONTEND", raising=False)
+    monkeypatch.chdir(tmp_path)
+    web = find_frontend()
+    assert web is not None and (web / "src" / "index.template.html").is_file()
+    fake = tmp_path / "elsewhere"
+    (fake / "src").mkdir(parents=True)
+    (fake / "src" / "index.template.html").write_text("<p>a fictional web app</p>", encoding="utf-8")
+    monkeypatch.setenv("SYNTHFORGE_FRONTEND", str(fake))
+    assert find_frontend() == fake.resolve()
 
 
 # ---- upload and generate (the main page) -------------------------------------------------------
@@ -181,6 +239,17 @@ def test_upload_config_and_schema_and_download_the_zip(client, samples, pack):
     names = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content)).namelist()
     assert {"output/anomaly_ledger.csv", "output/quality_report.json", "output/manifest.json",
             "input/generation_config.json"} <= set(names)
+
+
+@pytest.mark.parametrize("pack", PACKS)
+def test_the_manifest_records_the_hash_of_the_uploaded_schema(client, samples, pack):
+    files = _upload(samples, PACKS[pack])
+    name, data = files[1][1][0], files[1][1][1]
+    run = client.post("/api/v1/runs", files=files).json()
+    bundle = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content))
+    schema = json.loads(bundle.read("output/manifest.json"))["schema"]
+    assert schema["sha256"] == hashlib.sha256(data).hexdigest(), schema
+    assert schema["file"].endswith(name), schema
 
 
 def test_canonical_json_is_used_as_it_is_and_nothing_else_is_converted(client, samples):
@@ -254,7 +323,7 @@ def test_upload_problems_are_explained(client, samples):
     other = samples.read_bytes("01_schemas/web_form/event_registration.canonical.json")
     r = client.post("/api/v1/runs", files=files[:1] + [("schemas", ("x.json", other, "application/json"))])
     assert r.status_code == 422 and "none of the uploaded schemas has the entities" in r.json()["message"]
-    page = client.get("/").text
+    page = client.get("/upload").text
     assert "1. Generation config" in page and "2. Schema files" in page and "3. Profile" in page
 
 
@@ -305,7 +374,50 @@ def test_the_uploaded_profile_is_the_one_used(client, samples):
     for bad in (b"not json", b"[1, 2]", b'{"suggested_defects": [1]}'):
         files[-1] = ("profile", ("p.json", bad, "application/json"))
         r = client.post("/api/v1/runs", files=files)
-        assert r.status_code == 422 and "p.json is not a profile JSON" in r.json()["message"], (bad, r.text)
+        assert r.status_code == 422 and "p.json is not a" in r.json()["message"], (bad, r.text)
+
+
+# What an uploaded profile must not be, and the reason the server gives (fictional documents).
+WRONG_PROFILES = [
+    (b"{oops", "not valid JSON"),
+    (b'{"profile_id": "x"}', "no quality_mix object"),
+    (b'{"quality_mix": {"bad_pct": 5}}', "no profile_id"),
+    (b'{"profile_id": "x", "quality_mix": {"note": 1}}', "none of bad_pct, anomaly_pct, boundary_valid_pct"),
+    (b'{"profile_id": "x", "quality_mix": {"bad_pct": "<0-100>"}}', 'quality_mix.bad_pct must be a number from 0 to 100, not "<0-100>"'),
+    (b'{"profile_id": "x", "quality_mix": {"bad_pct": 140}}', "quality_mix.bad_pct must be a number from 0 to 100, not 140"),
+    (b'{"profile_id": "x", "quality_mix": {"bad_pct": 5}, "suggested_defects": [{"defect_id": "MADE_UP"}]}',
+     "suggested_defects[0] names an unknown defect MADE_UP"),
+    (b'{"seed": 1, "volume": {"a": 1}, "schema": {"path": "a.sql"}}', "looks like a generation config"),
+]
+
+
+@pytest.mark.parametrize("document,reason", WRONG_PROFILES)
+def test_a_wrong_profile_is_refused_with_the_reason(client, samples, document, reason):
+    files = _upload(samples, PACKS["P02"], profile=False) + [("profile", ("wrong.json", document, "application/json"))]
+    r = client.post("/api/v1/runs", files=files)
+    assert r.status_code == 422, r.text
+    assert "wrong.json is not a" in r.json()["message"] and reason in r.json()["message"], r.text
+
+
+def test_a_wrong_profile_is_refused_even_when_no_profile_is_needed(client, samples):
+    files = _upload(samples, PACKS["P01"], profile=False) + [("profile", ("wrong.json", b'{"profile_id": "x"}', "application/json"))]
+    r = client.post("/api/v1/runs", files=files)
+    assert r.status_code == 422 and "no quality_mix object" in r.json()["message"], r.text
+
+
+def test_the_organisers_profiles_are_accepted_and_their_template_is_not(samples):
+    from synthforge.profiles import profile_problems
+    folder = "02_generation_config/profiles/"
+    for name in ("anomaly_rich", "boundary", "high_volume", "mixed_quality", "negative", "schema_drift", "sparse", "valid"):
+        assert profile_problems(json.loads(samples.read_bytes(f"{folder}{name}.json"))) == [], name
+    assert profile_problems(json.loads(samples.read_bytes(f"{folder}custom.json")))      # an unfilled template
+
+
+def test_a_missing_profile_is_explained_for_the_p02_config(client, samples):
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P02"], profile=False))
+    assert r.status_code == 422, r.text
+    message = r.json()["message"]
+    assert "asks for defects or anomalies" in message and "needs a profile" in message and "mixed_quality.json" in message
 
 
 def test_what_counts_as_asking_for_defects_or_anomalies():

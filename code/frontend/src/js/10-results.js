@@ -28,7 +28,17 @@ SF.plannedFiles = (w, p) => {
   files.push(['canonical_schema.json', null, JSON.stringify(w.schema).length * 0.8], ['anomaly_ledger.csv', ledgerRows, ledgerRows * 150], ['quality_report.json', null, 4000], ['generation_manifest.json', null, 1500], ['generation_config.json', null, JSON.stringify([w.config, w.scenario]).length]);
   return files;
 };
+/* Request body as it will be POSTed, for on-screen review. Raw source file
+   contents are replaced by their size so the preview stays readable; the full
+   body is available through "Download request body". */
+SF.submissionPreview = (w) => {
+  const p = SF.buildSubmission(w);
+  p.request_id = '(assigned when you click Generate)'; p.submitted_at = '(assigned when you click Generate)';
+  p.schema.source_files = p.schema.source_files.map((f) => ({ ...f, content: `(${SF.bytes(new Blob([f.content || '']).size)} of file content, sent in full)` }));
+  return p;
+};
 SF.step5 = () => {
+  if (W().source === 'files') return SF.bundleStep5HTML();
   const w = W(); const vols = SF.resolveVolumes(w.schema, w.config); const total = Object.values(vols).reduce((a, b) => a + b, 0);
   const sc = w.scenario; const m = sc.mix; const st = SF.schemaStats(w.schema);
   const files = SF.plannedFiles(w, null); const checks = SF.checkCounts(w.schema);
@@ -48,11 +58,21 @@ SF.step5 = () => {
       ${kv('Output', esc(w.config.formats.map((x) => x.toUpperCase()).join(', ')) + ` <span class="muted">· ~${SF.bytes(Math.round(files.reduce((a, f) => a + f[2], 0)))} expected</span>`)}
       ${kv('Validation checks', Object.entries(checks).filter(([, n]) => n).map(([k, n]) => `${k} <span class="muted">${n}</span>`).join(' · '))}
     </div></section>
+    <section class="section"><h3 class="sec mb">What will be sent</h3>
+      <p class="small muted" style="margin:0 0 12px">Nothing has been sent yet. Clicking <b>Generate Synthetic Dataset</b> sends one request with three parts: the schema${w.source === 'import' ? ' (canonical form plus the original source files)' : ' (canonical form)'}, <span class="mono">generation_config.json</span> and <span class="mono">profile.json</span> (the error profile).</p>
+      ${sc.defects.length ? `<details class="collapse mb" ${sc.defects.length <= 6 ? 'open' : ''}><summary>${I('chevR', 14, 'class="chev"')} ${I('alert', 15)} Error profile rules <span class="small muted" style="font-weight:400">· ${active.length} of ${sc.defects.length} enabled</span></summary><div class="cbody"><div class="table-wrap" style="max-height:280px"><table class="tbl"><thead><tr><th>Rule</th><th>Defect</th><th>Class</th><th>Target</th><th class="num">Records</th></tr></thead><tbody>
+        ${sc.defects.map((d) => { const def = SF.defectDef(d.type); const on = d.enabled !== false; return `<tr${on ? '' : ' class="muted"'}><td class="mono">${esc(d.id)}</td><td>${esc(def.name)}${on ? '' : ' <span class="chip">off</span>'}</td><td>${SF.h.cls(def.cls)}</td><td class="mono">${esc(d.entity)}.${esc(def.recordLevel ? '*' : d.field)}</td><td class="num">${on ? SF.fmt(SF.defectCount(w, d, vols)) : '-'}</td></tr>`; }).join('')}
+      </tbody></table></div></div></details>` : `<div class="callout info mb">${I('info', 16)}<div>No error profile rules: every generated record will be valid.</div></div>`}
+      <details class="collapse"><summary>${I('chevR', 14, 'class="chev"')} ${I('json', 15)} Full request body <span class="small muted" style="font-weight:400">· POST ${esc(SF.backend.url('submit'))}</span></summary><div class="cbody">
+        <div class="row mb-s"><button class="btn sm" data-act="downloadPayload">${I('download', 14)} Download request body</button></div>
+        <pre class="code" style="max-height:420px">${SF.highlightJSON(SF.submissionPreview(w))}</pre></div></details>
+    </section>
     ${feas.errors ? `<div class="callout err">${I('alert', 16)}<div>${feas.errors} problem(s) in the Scenario Builder must be fixed first. <button class="link" data-act="goStep" data-step="4">Review scenarios</button></div></div>` : ''}
     <section class="section">
       <div class="actions-2">
         <div><button class="btn primary lg" style="width:100%" data-act="submitGeneration">${I('zap', 18)} Generate Synthetic Dataset</button><p class="tiny muted">Sends the schema, <span class="mono">generation_config.json</span> and <span class="mono">profile.json</span> to the backend in one request.</p></div>
-        <div><button class="btn lg" style="width:100%" data-act="exportConfig">${I('download', 18)} Upload Configuration Generation</button><p class="tiny muted">Downloads <span class="mono">generation_config.json</span> and <span class="mono">profile.json</span> together as a zip.</p></div>
+        <div><button class="btn lg" style="width:100%" data-act="exportConfig">${I('download', 18)} Download configuration + profile (.zip)</button><p class="tiny muted">Downloads <span class="mono">generation_config.json</span> and <span class="mono">profile.json</span> together as a zip. Nothing is sent to the backend.</p>
+          <div class="row wrap mt-s"><button class="btn sm" data-act="dlGenerationConfig">${I('download', 14)} generation_config.json</button><button class="btn sm" data-act="dlProfile">${I('download', 14)} profile.json</button></div></div>
       </div>
     </section>
   </div>`;
@@ -114,9 +134,11 @@ Object.assign(SF.act, {
   runLocalGeneration: () => {
     const w = W(); const v = SF.stepCheck(4); if (!v.ok) { SF.toast(v.msg, 'error'); return; }
     const total = Object.values(SF.resolveVolumes(w.schema, w.config)).reduce((a, b) => a + b, 0);
+    const submitted = SF.snapshotConfigDocs({ generation_config: SF.buildGenerationConfig(w), profile: SF.buildProfile(w) });
     const go = async () => {
       const out = await SF.executeRun({ schema: SF.clone(w.schema), config: SF.clone(w.config), scenario: SF.clone(w.scenario), project: { id: w.id, name: w.project.name } });
       if (!out) return;
+      out.run.submitted = submitted;
       w.backendJob = null; w.runId = out.id; w.step = 6; w.maxStep = 6; SF.touch(); SF.api.saveDraft(w); SF.state.navKey = 'new'; SF.render(); window.scrollTo({ top: 0 });
       SF.toast(`Dataset ready — ${SF.compact(out.run.records)} records`);
     };
@@ -285,8 +307,9 @@ SF.resultsView = (runId, inWizard) => {
       ${SF.ARTIFACTS.map((a) => { const b = res.blobs[a.key]; const req = !a.fmt || res.config.formats.includes(a.fmt); return `<div class="art"><span class="ft" style="background:${a.color}">${a.type}</span><div class="grow" style="min-width:0"><div class="small" style="font-weight:600">${a.name}</div><div class="tiny muted"><span class="mono">${esc(artifactFile(res, a.key))}</span> · ${b ? SF.bytes(b.size) : '—'}</div></div>${b ? SF.h.status('ready') : SF.h.status('pending')}${b ? `<button class="icon-btn sm" data-act="dlArtifact" data-id="${runId}" data-key="${a.key}" aria-label="Download ${a.name}">${I('download', 14)}</button>` : `<button class="btn sm" data-act="buildArtifact" data-id="${runId}" data-key="${a.key}" title="${req ? '' : 'Not in the requested output formats'}">Create</button>`}</div>`; }).join('')}
       <button class="btn primary lg mt" style="width:100%" data-act="dlBundle" data-id="${runId}">${I('download', 18)} Download Complete Bundle</button>
       <p class="tiny muted" style="margin:8px 0 0">ZIP of every ready artifact plus a manifest with sizes and fingerprints.</p>
+      ${SF.configDocsHTML('local', runId)}
     </section>
   </div>`;
 };
-SF.step6 = () => { const w = W(); if (w.backendJob && w.backendJob.status === 'completed') return SF.backendResultsView(w.backendJob); return w.runId ? SF.resultsView(w.runId, true) : SF.h.empty('zap', 'Nothing generated yet', 'Go back to Preview & Generate to create the dataset.', '<button class="btn primary sm" data-act="goStep" data-step="5">Preview & Generate</button>'); };
+SF.step6 = () => { const w = W(); if (w.source === 'files') return SF.bundleStep6HTML(); if (w.backendJob && w.backendJob.status === 'completed') return SF.backendResultsView(w.backendJob); return w.runId ? SF.resultsView(w.runId, true) : SF.h.empty('zap', 'Nothing generated yet', 'Go back to Preview & Generate to create the dataset.', '<button class="btn primary sm" data-act="goStep" data-step="5">Preview & Generate</button>'); };
 }
