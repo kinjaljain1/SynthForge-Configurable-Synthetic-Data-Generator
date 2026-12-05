@@ -47,7 +47,7 @@
     <div class="slot">
       <div class="slot-h"><b>2. Schema files</b> <span class="req">required, one or more</span></div>
       <div class="drop" data-slot="schemas" tabindex="0" role="button" aria-label="Choose the schema files">
-        <b>Choose files</b> or drop them here <div class="small">SQL, JSON Schema, OpenAPI, CSV data dictionary or canonical JSON. The file named in the config's <code>schema.path</code> is the main schema; add any other schema the config names (for example a drift target).</div>
+        <b>Choose files</b> or drop them here <div class="small">SQL, JSON Schema, OpenAPI, CSV data dictionary or canonical JSON. The file named in the config's <code>schema.path</code> (or <code>also_available_as</code>) is the main schema; anything that is not canonical JSON is converted to it. Add any other schema the config names (for example a drift target), in any of these formats.</div>
       </div>
       <ul class="files" data-list="schemas"></ul>
     </div>
