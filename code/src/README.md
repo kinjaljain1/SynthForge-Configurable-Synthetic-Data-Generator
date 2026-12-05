@@ -280,7 +280,9 @@ used. On Python 3.10 the tables are compared by value instead.
 `python -m synthforge serve` starts the backend on http://127.0.0.1:8000 (`--port` to change it).
 
 * **`/`, upload and generate.** Upload `generation_config.json` and the schema it names (any format we read;
-  Stage 1 detects which), optionally a profile JSON, or one `.zip` of them. The backend runs the same pipeline as
+  Stage 1 detects which), and a profile JSON when the config asks for defects or anomalies (defects,
+  boundary cases or a `quality_mix` percentage above 0; there is no default profile, and a valid-data-only
+  config runs without one), or one `.zip` of them. The backend runs the same pipeline as
   `generate` and offers everything it wrote as one zip: the data in each format, `anomaly_ledger.csv`, the quality
   report and the manifest. API: `POST /api/v1/runs` (multipart `files`), `GET /api/v1/runs/{id}/download`.
 * **`/wizard`, the step-by-step web app** in `code/frontend`. Its API (`/api/v1/generation-jobs`, see

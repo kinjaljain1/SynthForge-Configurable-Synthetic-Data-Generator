@@ -155,13 +155,20 @@ PACKS = {"P01": "P01_retail_orders_valid", "P02": "P02_retail_orders_mixed_quali
          "P04": "P04_appointments_api_negative", "P05": "P05_event_registration_boundary"}
 
 
-def _upload(samples, pack, extra_schemas=(), schema_name=None):
+def _profile(samples, pack):
+    """The profile file the pack's config names, as an upload for the profile slot."""
+    path = json.loads(samples.read_bytes(f"03_sample_packs/{pack}/input/generation_config.json"))["profile_file"]
+    return ("profile", (path.rsplit("/", 1)[-1], samples.read_bytes(path), "application/json"))
+
+
+def _upload(samples, pack, extra_schemas=(), schema_name=None, profile=True):
+    """config, schema, any extra schemas, then (last) the profile the config names."""
     config = samples.read_bytes(f"03_sample_packs/{pack}/input/generation_config.json")
     path = json.loads(config)["schema"]["path"]
     files = [("config", ("generation_config.json", config, "application/json")),
              ("schemas", (schema_name or path.rsplit("/", 1)[-1], samples.read_bytes(path), "application/octet-stream"))]
     files += [("schemas", (name, data, "application/octet-stream")) for name, data in extra_schemas]
-    return files
+    return files + ([_profile(samples, pack)] if profile else [])
 
 
 @pytest.mark.parametrize("pack", PACKS)
@@ -191,7 +198,7 @@ def test_file_names_do_not_matter(client, samples):
     r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P05"], schema_name="my_schema.json"))
     assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
     sql = ("whatever.txt", samples.read_bytes(RETAIL_SQL))                     # SQL found by its content
-    files = _upload(samples, PACKS["P02"])[:1] + [("schemas", sql + ("text/plain",))]
+    files = _upload(samples, PACKS["P02"])[:1] + [("schemas", sql + ("text/plain",)), _profile(samples, PACKS["P02"])]
     r = client.post("/api/v1/runs", files=files, data={"formats": "csv"})
     assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
     assert r.json()["steps"][0].startswith("schema whatever.txt read as sql_ddl, converted to canonical JSON")
@@ -207,6 +214,7 @@ def test_a_schema_in_another_format_is_converted_to_canonical(client, samples, n
     config = samples.read_bytes(f"03_sample_packs/{PACKS['P05']}/input/generation_config.json")
     files = [("config", ("generation_config.json", config, "application/json"))]
     files += [("schemas", (n, samples.read_bytes(f"01_schemas/web_form/{n}"), "text/csv")) for n in names]
+    files += [_profile(samples, PACKS["P05"])]
     r = client.post("/api/v1/runs", files=files)
     assert r.status_code == 200, r.text
     run = r.json()
@@ -226,6 +234,7 @@ def test_a_drift_target_in_another_format_is_converted_too(client, samples, v1):
     files = [("config", ("generation_config.json", config, "application/json"))]
     files += [("schemas", (n, samples.read_bytes(f"01_schemas/event_pipeline/{n}"), "application/json"))
               for n in ("shipment_event.v2.schema.json", v1)]                    # order does not matter
+    files += [_profile(samples, "P03_shipment_events_pipeline")]
     r = client.post("/api/v1/runs", files=files)
     assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
     assert r.json()["steps"][0].startswith(f"schema {v1} read as")
@@ -246,4 +255,66 @@ def test_upload_problems_are_explained(client, samples):
     r = client.post("/api/v1/runs", files=files[:1] + [("schemas", ("x.json", other, "application/json"))])
     assert r.status_code == 422 and "none of the uploaded schemas has the entities" in r.json()["message"]
     page = client.get("/").text
-    assert "1. Generation config" in page and "2. Schema files" in page
+    assert "1. Generation config" in page and "2. Schema files" in page and "3. Profile" in page
+
+
+def test_a_valid_data_only_config_runs_without_any_profile(client, samples):
+    """P01 asks for no defects or anomalies: no profile is used (there is no default one), and a
+    profile uploaded with it is ignored and not kept with the run."""
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P01"], profile=False))
+    assert r.status_code == 200, r.text
+    run = r.json()
+    assert run["status"] == "PASS", run
+    assert "profile none: 0 ledger entries from 0 rules" in run["steps"]
+    z = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content))
+    assert json.loads(z.read("output/manifest.json"))["profile"] == "none"
+
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P01"]))
+    assert r.status_code == 200, r.text
+    run = r.json()
+    assert "profile none: 0 ledger entries from 0 rules" in run["steps"]
+    assert any(n.startswith("valid.json not used: the config asks for no defects or anomalies") for n in run["notes"])
+    names = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content)).namelist()
+    assert "input/valid.json" not in names
+
+
+@pytest.mark.parametrize("pack", ["P02", "P04", "P05"])
+def test_a_config_that_asks_for_defects_needs_a_profile(client, samples, pack):
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS[pack], profile=False))
+    assert r.status_code == 422, r.text
+    message = r.json()["message"]
+    assert "asks for defects or anomalies" in message and "upload a profile JSON in the profile slot" in message
+    assert _profile(samples, PACKS[pack])[1][0] in message                     # names the profile the config names
+
+
+def test_the_uploaded_profile_is_the_one_used(client, samples):
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P04"]))
+    assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
+    run = r.json()
+    assert "profile negative from negative.json" in run["notes"]
+    names = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content)).namelist()
+    assert "input/negative.json" in names
+
+    files = _upload(samples, PACKS["P04"], profile=False)
+    files.append(("profile", ("boundary.json", samples.read_bytes("02_generation_config/profiles/boundary.json"),
+                              "application/json")))
+    r = client.post("/api/v1/runs", files=files)
+    assert r.status_code == 200, r.text
+    assert any("names profile negative, but the uploaded profile is boundary" in n for n in r.json()["notes"])
+
+    for bad in (b"not json", b"[1, 2]", b'{"suggested_defects": [1]}'):
+        files[-1] = ("profile", ("p.json", bad, "application/json"))
+        r = client.post("/api/v1/runs", files=files)
+        assert r.status_code == 422 and "p.json is not a profile JSON" in r.json()["message"], (bad, r.text)
+
+
+def test_what_counts_as_asking_for_defects_or_anomalies():
+    from synthforge.server.uploads import anomaly_requests
+    assert anomaly_requests({}) == []
+    assert anomaly_requests({"defects": [], "boundary_cases": [], "quality_mix": {"note": "x"}}) == []
+    assert anomaly_requests({"quality_mix": {"dataset": {"bad_pct": 0, "anomaly_pct": 0.0}}}) == []
+    assert anomaly_requests({"quality_mix": {"dataset": {"bad_pct": True}}}) == []       # not a number
+    assert anomaly_requests({"defects": [{"defect_id": "NULL_VALUE"}]}) == ["defects (1)"]
+    assert anomaly_requests({"boundary_cases": [{}, {}]}) == ["boundary_cases (2)"]
+    assert anomaly_requests({"quality_mix": {"entities": {"orders": {"anomaly_pct": 2}}}}) == \
+        ["quality_mix.entities.orders.anomaly_pct 2"]

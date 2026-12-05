@@ -2,7 +2,8 @@
 
 Upload and generate (the main page, /):
     POST /api/v1/runs                     multipart: config (generation_config.json), schemas (one or more),
-                                          profile (optional): runs the pipeline, returns the summary
+                                          profile (required when the config asks for defects or
+                                          anomalies, else ignored): runs the pipeline, returns the summary
     GET  /api/v1/runs/{run_id}/download   everything written, as one zip
     GET  /                                the upload page
 

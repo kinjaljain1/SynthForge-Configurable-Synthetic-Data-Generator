@@ -52,9 +52,9 @@
       <ul class="files" data-list="schemas"></ul>
     </div>
     <div class="slot">
-      <div class="slot-h"><b>3. Profile</b> <span class="opt">optional</span></div>
+      <div class="slot-h"><b>3. Profile</b> <span class="opt">required when the config asks for defects or anomalies</span></div>
       <div class="drop" data-slot="profile" tabindex="0" role="button" aria-label="Choose a profile">
-        <b>Choose file</b> or drop it here <div class="small">A profile JSON. Without one, the built-in profile the config names is used.</div>
+        <b>Choose file</b> or drop it here <div class="small">A profile JSON. Needed when the config lists defects or boundary cases, or sets a quality_mix percentage above 0. There is no default profile: a config that asks for valid data only runs without one, and a profile given with it is not used.</div>
       </div>
       <ul class="files" data-list="profile"></ul>
     </div>

@@ -61,6 +61,12 @@ class Profile:
         suggested = [d for d in data.get("suggested_defects") or [] if str(d.get("defect_id", "")).isupper()]
         return cls(str(data.get("profile_id", "custom")), mix, suggested, settings, source)
 
+    @classmethod
+    def none(cls) -> Profile:
+        """No profile at all: no default percentages, no suggested defects and no settings, so only
+        the config's own values apply. Used when a run asks for valid data only."""
+        return cls(profile_id="none", source="none")
+
 
 def load_profile(raw_config: dict[str, Any], config_path: str | Path | None = None) -> Profile:
     """The config's profile: its profile_file when found next to the config (or above it), else built-in."""

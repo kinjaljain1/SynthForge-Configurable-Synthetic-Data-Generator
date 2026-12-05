@@ -10,7 +10,9 @@ the server's own disk:
               JSON (kept with the run) only when the canonical JSON uploaded is not enough. File
               names and the config's schema.path are not used. The schema with the config's entities is the main one;
               a later version of it is a schema drift's target (P03 drifts to version 2).
-    profile   a profile JSON (optional; otherwise the built-in profile the config names)
+    profile   a profile JSON, required when the config asks for defects or anomalies (defects,
+              boundary_cases or a quality_mix percentage above 0) and ignored otherwise. There is
+              no built-in or default profile: a run of valid data only uses no profile at all.
 
 Then the same run as `python -m synthforge generate`: valid data checked against schema and
 config, the defects of the config and profile, the ledger checked against the validator,
@@ -32,7 +34,7 @@ from ..canonical import CanonicalSchema
 from ..converters import Hints, convert_text, detect_format
 from ..generator import GenerationConfig
 from ..pipeline import run
-from ..profiles import Profile, load_profile
+from ..profiles import Profile
 
 CONFIG_KEYS = {"seed", "volume", "defects", "quality_mix", "distributions", "boundary_cases", "outputs", "mode",
                "config_id", "config_version", "date_range", "schema", "pipeline", "api"}
@@ -238,12 +240,71 @@ def _canonical_name(r: ReadSchema) -> str:
     return stem + ".canonical.json"
 
 
+QUALITY_PCT_KEYS = ("bad_pct", "anomaly_pct", "boundary_valid_pct")
+
+
+def anomaly_requests(config: dict[str, Any]) -> list[str]:
+    """What in the config asks for defects or anomalies, for example ["defects (17)",
+    "quality_mix.dataset.bad_pct 60"]: a non-empty defects[] or boundary_cases[], or a quality_mix
+    percentage above 0 at the dataset or an entity level (the levels the mutation step reads).
+    An empty list means the config asks for valid data only."""
+    found = [f"{key} ({len(config[key])})" for key in ("defects", "boundary_cases")
+             if isinstance(config.get(key), list) and config[key]]
+    mix = config.get("quality_mix")
+    if not isinstance(mix, dict):
+        return found
+    entities = mix.get("entities") if isinstance(mix.get("entities"), dict) else {}
+    levels = [("quality_mix.dataset", mix.get("dataset"))]
+    levels += [(f"quality_mix.entities.{name}", level) for name, level in entities.items()]
+    for where, level in levels:
+        if not isinstance(level, dict):
+            continue
+        for key in QUALITY_PCT_KEYS:
+            value = level.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                found.append(f"{where}.{key} {value}")
+    return found
+
+
+def read_profile(profile_file: UploadedFile | None, config: dict[str, Any]) -> tuple[Profile, list[str]]:
+    """The profile the run uses, and notes about it.
+
+    A profile is needed only when the config asks for defects or anomalies; then it must be
+    uploaded, as there is no built-in or default profile. When the config asks for valid data
+    only, no profile is used at all (Profile.none()), and an uploaded one is ignored with a note."""
+    asked = anomaly_requests(config)
+    if not asked:
+        ignored = [(f"{profile_file.name} not used: the config asks for no defects or anomalies, so no profile "
+                    "is applied")] if profile_file is not None else []
+        return Profile.none(), ignored
+    if profile_file is None:
+        named = config.get("profile_file") or config.get("profile")
+        hint = f" (the config names {PurePosixPath(str(named)).name})" if named else ""
+        raise UploadError(f"the config asks for defects or anomalies ({', '.join(asked)}), so it needs a profile: "
+                          f"upload a profile JSON in the profile slot{hint}")
+    try:
+        data = json.loads(profile_file.text)
+        if not isinstance(data, dict):
+            raise TypeError("not a JSON object")
+        profile = Profile.from_dict(data, profile_file.name)
+    except (ValueError, UnicodeDecodeError, AttributeError, TypeError):
+        raise UploadError(f"{profile_file.name} is not a profile JSON (an object with profile_id, quality_mix "
+                          "and suggested_defects)") from None
+    notes = [f"profile {profile.profile_id} from {profile_file.name}"]
+    named = config.get("profile")
+    if named and str(named) != profile.profile_id:
+        notes.append(f"the config names profile {named}, but the uploaded profile is {profile.profile_id}; "
+                     "the uploaded one is used")
+    return profile, notes
+
+
 def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile], profile_file: UploadedFile | None,
                          root: Path, formats: list[str] | None = None) -> RunOutcome:
     started = time.monotonic()
     raw = read_config(config_file)
     choice = read_schemas(schemas, raw)
     main, schema, all_schemas = choice.main, choice.main.schema, schemas
+    profile, profile_notes = read_profile(profile_file, raw)
 
     run_id = "run_" + uuid.uuid4().hex[:12]
     folder = root / run_id
@@ -263,16 +324,9 @@ def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile],
                      + (f", converted to canonical JSON as {_canonical_name(r)}" if r.converted else ""))
     notes += [f"{r.upload.name} not used (the run needs no other schema)" for r in choice.unused]
     notes += [f"{f.name} not converted: the canonical JSON uploaded is enough" for f in choice.unused_uploads]
-    profile: Profile
-    if profile_file is not None:
-        try:
-            profile = Profile.from_dict(json.loads(profile_file.text), profile_file.name)
-        except (ValueError, UnicodeDecodeError):
-            raise UploadError(f"{profile_file.name} is not a profile JSON") from None
+    if profile_file is not None and anomaly_requests(raw):     # kept with the run only when it is used
         (inputs / profile_file.name).write_bytes(profile_file.data)
-        notes.append(f"profile {profile.profile_id} from {profile_file.name}")
-    else:
-        profile = load_profile({k: v for k, v in raw.items() if k != "profile_file"})    # built-in, by name
+    notes += profile_notes
     config = GenerationConfig.from_dict(raw)
     pack_id = str(raw.get("config_id") or run_id)
     out = folder / "output"
