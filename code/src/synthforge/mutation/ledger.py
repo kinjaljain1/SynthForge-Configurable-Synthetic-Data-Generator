@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 COLUMNS = ("ledger_id", "pack_id", "config_rule_id", "case_class", "defect_id", "entity", "record_ref",
            "record_position", "field", "original_value", "injected_value", "expected_check", "notes")

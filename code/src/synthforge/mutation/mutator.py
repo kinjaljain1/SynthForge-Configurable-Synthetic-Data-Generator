@@ -20,8 +20,9 @@ import dataclasses
 import json
 import random
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from ..canonical import CanonicalSchema, Entity, FieldSpec, Relationship, Rule
 from ..dataset import Dataset
