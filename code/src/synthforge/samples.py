@@ -5,14 +5,22 @@ Schema, OpenAPI, CSV dictionary) and as the organisers' canonical JSON. Converti
 file must give the canonical file, apart from known gaps: things the native format has no
 way to say, which no converter can recover.
 
+Stage 2 (generator + validator): we run the organisers' configs ourselves. Our random values
+differ from theirs (different random generator), so the test is not "same rows" but "every
+row passes the schema and the config". The validator itself is checked on the organisers'
+rows: their valid pack P01 gives no findings, and their bad-data pack P02 gives exactly the
+findings their expected_results.json lists.
+
 Stage 3 (output engines): the packs hold the same rows in every format. We read their JSON
 rows, write all formats ourselves, and compare file by file with theirs (see output_check.py).
 """
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -21,7 +29,11 @@ from .compare import CompareReport, compare_schemas
 from .converters import ConversionResult, Hints, convert_text
 from .dataset import Dataset, read_rows
 from .engines import EngineResult, WriteOptions, write_formats
+from .generator import GenerationConfig, generate
+from .mutation import MutationResult, Reconciliation, mutate, reconcile
 from .output_check import compare_files
+from .profiles import load_profile
+from .validator import ValidationReport, validate
 
 SAMPLE_ZIP = Path("docs") / "Data and FAQs" / "UC08_SynthForge_Sample_Data.zip"
 ENV_VAR = "SYNTHFORGE_SAMPLES"          # optional: a sample zip or an unzipped folder
@@ -117,6 +129,133 @@ def run_converter_samples(files: SampleFiles) -> list[ConverterCheck]:
         result = convert_text(files.read_text(case.source), case.format_id, case.hints, filename=case.name)
         reference = CanonicalSchema.from_json(files.read_text(case.reference))
         checks.append(ConverterCheck(case, result, compare_schemas(result.schema, reference)))
+    return checks
+
+
+# ---- stage 2: generator and validator ---------------------------------------------------
+
+GENERATOR_CONFIGS: tuple[str, ...] = (
+    "03_sample_packs/P01_retail_orders_valid/input/generation_config.json",
+    "03_sample_packs/P05_event_registration_boundary/input/generation_config.json",
+)
+
+
+@dataclass(frozen=True)
+class GeneratorCheck:
+    config_path: str
+    config: GenerationConfig
+    dataset: Dataset
+    report: ValidationReport
+
+    @property
+    def name(self) -> str:
+        return PurePosixPath(self.config_path).parts[1]
+
+
+def run_generator_samples(files: SampleFiles) -> list[GeneratorCheck]:
+    """Generate from each organiser config and validate against the schema and the config."""
+    checks = []
+    for path in GENERATOR_CONFIGS:
+        config = GenerationConfig.from_dict(json.loads(files.read_text(path)))
+        schema = CanonicalSchema.from_json(files.read_text(config.schema_path))
+        dataset = generate(schema, config)
+        checks.append(GeneratorCheck(path, config, dataset, validate(dataset, config)))
+    return checks
+
+
+MUTATION_CONFIGS: tuple[str, ...] = (
+    "03_sample_packs/P02_retail_orders_mixed_quality/input/generation_config.json",
+    "03_sample_packs/P05_event_registration_boundary/input/generation_config.json",
+)
+
+
+@dataclass(frozen=True)
+class MutationCheck:
+    config_path: str
+    result: MutationResult
+    report: ValidationReport                 # the changed rows, checked against the schema
+    reconciliation: Reconciliation
+
+    @property
+    def name(self) -> str:
+        return PurePosixPath(self.config_path).parts[1]
+
+    @property
+    def shortfalls(self) -> list[str]:
+        return [f"{a.rule_id} {a.applied}/{a.requested}" for a in self.result.allocation if a.applied != a.requested]
+
+    @property
+    def ok(self) -> bool:
+        return self.reconciliation.ok and not self.shortfalls
+
+
+def run_mutation_samples(files: SampleFiles) -> list[MutationCheck]:
+    """Step 4 on each organiser config with defects: valid rows, then the config's and profile's
+    changes; the validator must then find every bad ledger entry and nothing else."""
+    checks = []
+    for path in MUTATION_CONFIGS:
+        raw = json.loads(files.read_text(path))
+        config = GenerationConfig.from_dict(raw)
+        schema = CanonicalSchema.from_json(files.read_text(config.schema_path))
+        result = mutate(generate(schema, config), config, load_profile(raw))
+        report = validate(result.dataset)
+        checks.append(MutationCheck(path, result, report, reconcile(result.ledger, report.findings)))
+    return checks
+
+
+@dataclass(frozen=True)
+class ValidatorSample:
+    name: str
+    schema: str
+    data: str                                # folder of <entity>.json files in the pack
+    config: str | None = None                # also check against this config
+    expected_results: str | None = None      # None: no findings expected
+    # flags from statistics (IQR outliers) are not part of row validation
+    not_checkable: tuple[str, ...] = ("outlier",)
+
+
+VALIDATOR_SAMPLES: tuple[ValidatorSample, ...] = (
+    ValidatorSample("P01 retail orders (valid)", "01_schemas/relational_etl/retail_orders.canonical.json",
+                    "03_sample_packs/P01_retail_orders_valid/output/data/json",
+                    config="03_sample_packs/P01_retail_orders_valid/input/generation_config.json"),
+    ValidatorSample("P02 retail orders (bad data)", "01_schemas/relational_etl/retail_orders.canonical.json",
+                    "03_sample_packs/P02_retail_orders_mixed_quality/output/data/json",
+                    expected_results="03_sample_packs/P02_retail_orders_mixed_quality/expected_results.json"),
+)
+
+
+@dataclass(frozen=True)
+class ValidatorCheck:
+    sample: ValidatorSample
+    report: ValidationReport
+    expected: dict[tuple[str, str], int]     # (entity, check) -> count
+    found: dict[tuple[str, str], int]
+
+    @property
+    def ok(self) -> bool:
+        return self.expected == self.found
+
+
+def run_validator_samples(files: SampleFiles) -> list[ValidatorCheck]:
+    checks = []
+    for sample in VALIDATOR_SAMPLES:
+        schema = CanonicalSchema.from_json(files.read_text(sample.schema))
+        tables = {}
+        for entity in schema.entities:
+            try:
+                tables[entity.name] = read_rows(files.read_text(f"{sample.data}/{entity.name}.json"), entity)
+            except FileNotFoundError:
+                continue
+        config = GenerationConfig.from_dict(json.loads(files.read_text(sample.config))) if sample.config else None
+        report = validate(Dataset(schema, tables), config)
+        expected: dict[tuple[str, str], int] = {}
+        if sample.expected_results:
+            answers = json.loads(files.read_text(sample.expected_results))
+            for item in answers["expected_failures_by_check"]:
+                if item["entity"] in tables and item["check"] not in sample.not_checkable:
+                    expected[(item["entity"], item["check"])] = item["count"]
+        found = dict(Counter((f.entity, f.check) for f in report.findings))
+        checks.append(ValidatorCheck(sample, report, expected, found))
     return checks
 
 

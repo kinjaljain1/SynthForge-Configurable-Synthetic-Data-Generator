@@ -13,9 +13,10 @@ from .model import (
     Rule,
     StreamSpec,
 )
+from .order import parent_first
 
 __all__ = [
     "CANONICAL_VERSION", "COMPARE_OPERATORS", "FIELD_TYPES", "RULE_PARAMETERS",
     "CanonicalSchema", "Entity", "FieldSpec", "ItemSpec", "Relationship", "Rule", "StreamSpec",
-    "find_problems", "has_field",
+    "find_problems", "has_field", "parent_first",
 ]

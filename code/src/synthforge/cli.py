@@ -2,12 +2,16 @@
 
     python -m synthforge formats                         what we can read and write
     python -m synthforge convert retail_orders.sql -o retail_orders.canonical.json
+    python -m synthforge generate generation_config.json --out output
     python -m synthforge export retail_orders.canonical.json data/json --formats csv,parquet --out build/data
     python -m synthforge compare ours.canonical.json reference.canonical.json
     python -m synthforge samples                         every organiser answer key, scored
 
-convert (stage 1) turns a schema into the common format. export (stage 3) writes rows in the
-output formats; until our generator exists, the rows come from JSON / JSON Lines files.
+convert (stage 1) turns a schema into the common format. generate (stage 2) makes valid rows
+from a generation config and checks them, then adds the defects, anomalies and boundary values
+of the config and its profile (step 4, recorded in anomaly_ledger.csv), checks again, and
+writes them (stage 3). export writes rows that already exist (JSON / JSON Lines files) in the
+output formats.
 """
 from __future__ import annotations
 
@@ -23,14 +27,25 @@ from .compare import compare_schemas
 from .converters import Hints, all_converters, convert_file
 from .dataset import Dataset, load_dataset, read_rows
 from .engines import WriteOptions, all_engines, write_formats
-from .samples import ENGINE_SAMPLES, SAMPLE_ZIP, SampleFiles, run_converter_samples, run_engine_sample
+from .generator import GenerationConfig
+from .pipeline import find_schema, pack_id_for, run
+from .samples import (
+    ENGINE_SAMPLES,
+    SAMPLE_ZIP,
+    SampleFiles,
+    run_converter_samples,
+    run_engine_sample,
+    run_generator_samples,
+    run_mutation_samples,
+    run_validator_samples,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return args.run(args)
-    except (ValueError, KeyError, FileNotFoundError) as exc:   # ConversionError and bad JSON are ValueErrors
+    except (ValueError, KeyError, OSError) as exc:   # ConversionError and bad JSON are ValueErrors; OSError: file problems
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -55,6 +70,16 @@ def _parser() -> argparse.ArgumentParser:
     convert.add_argument("--compare", metavar="REFERENCE", help="also score the result against this canonical file")
     convert.add_argument("-q", "--quiet", action="store_true", help="don't list the notes")
     convert.set_defaults(run=_convert)
+
+    generate = commands.add_parser("generate", help="make valid rows from a generation config, check them, write them")
+    generate.add_argument("config", help="a generation_config.json (the organisers' format), or the folder holding one")
+    generate.add_argument("--schema", help="the schema, in any format we read (default: the config's schema.path)")
+    generate.add_argument("-o", "--out", default="output", help="output folder (default: output); files go to <out>/data")
+    generate.add_argument("--formats", help="comma-separated formats, or all (default: the config's outputs.formats)")
+    generate.add_argument("--seed", type=int, help="use this seed instead of the config's")
+    generate.add_argument("--profile", help="use this built-in profile instead of the config's (valid, mixed_quality, "
+                                            "negative, boundary, anomaly_rich, sparse, high_volume, schema_drift)")
+    generate.set_defaults(run=_generate)
 
     export = commands.add_parser("export", help="write rows in the output formats (stage 3)")
     export.add_argument("schema", help="the schema, in any format we read (canonical JSON is used as is)")
@@ -108,6 +133,55 @@ def _convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _generate(args: argparse.Namespace) -> int:
+    config_path = Path(args.config)
+    if config_path.is_dir():                                   # a pack's input/ folder: use the config inside it
+        config_path = config_path / "generation_config.json"
+    if not config_path.is_file():
+        raise FileNotFoundError(f"no generation config at {config_path}")
+    config = GenerationConfig.load(config_path)
+    if args.seed is not None:
+        config.seed = args.seed
+    if args.profile:
+        config.raw["profile"] = args.profile
+        config.raw.pop("profile_file", None)
+    schema = find_schema(config, config_path, args.schema)
+    formats = [f.strip() for f in args.formats.split(",")] if args.formats else None
+    result = run(schema, config, Path(args.out), formats, config_path=config_path, pack_id=pack_id_for(config_path))
+
+    print(f"generated {schema.schema_id} with seed {config.seed}: "
+          + ", ".join(f"{name} {count}" for name, count in result.validation.records.items()))
+    print(f"1. valid rows, checked against the schema and the config: {result.validation.summary()}")
+    _print_mutation(result)
+    print(f"3. checked again after the changes: {result.final_validation.summary()}")
+    print(f"   ledger vs validator: {result.reconciliation.summary()}")
+    print(f"4. written to {args.out}:")
+    print(f"  {'ledger':<11} {result.ledger_path}  ({len(result.mutation.ledger)} entries)")
+    for f in result.written.files:
+        print(f"  {f.format:<11} {f.path}  ({f.records} rows)")
+    for skipped in result.written.skipped:
+        print(f"  {skipped.format:<11} NOT WRITTEN: {skipped}")
+    return 0
+
+
+def _print_mutation(result) -> None:
+    profile, mutation = result.profile, result.mutation
+    mix = ", ".join(f"{k.removesuffix('_pct')} {v}%" for k, v in profile.quality_mix.items()) or "none"
+    print(f"2. profile {profile.profile_id} ({profile.source}): {mix}")
+    for setting in result.settings_from_profile:
+        print(f"   applied before generating: {setting}")
+    if not mutation.allocation:
+        print("   no changes: every row stays valid")
+        return
+    for b in mutation.budgets:
+        print(f"   {b['entity']:<18} {b['class']:<15} {b['budget']:>3} of {b['records']} rows ({b['percentage']}%)")
+    print(f"   {'rule':<6} {'defect':<31} {'entity':<18} {'class':<15} {'rows':>4}  how")
+    for a in mutation.allocation:
+        rows = f"{a.applied}" if a.applied == a.requested else f"{a.applied}/{a.requested}"
+        print(f"   {a.rule_id:<6} {a.defect_id:<31} {a.entity:<18} {a.case_class:<15} {rows:>4}  {a.how}"
+              + (f"  ({a.note})" if a.note else ""))
+
+
 def _export(args: argparse.Namespace) -> int:
     schema = convert_file(args.schema).schema
     data = Path(args.data)
@@ -144,6 +218,7 @@ def _samples(args: argparse.Namespace) -> int:
         return 1
     print(f"Organisers' samples from {files}\n")
     failures = _converter_table(files, Path(args.out) if args.out else None)
+    failures += _generator_table(files)
     if args.out:
         failures += _engine_table(files, Path(args.out))
         print(f"\nWhat we wrote is in {args.out}/ (canonical/ for stage 1, engines_N/ for stage 3)")
@@ -171,6 +246,34 @@ def _converter_table(files: SampleFiles, out: Path | None) -> int:
     if gaps:
         print("  What the native formats cannot say (so no converter can recover it):")
         print("\n".join(gaps))
+    return failures
+
+
+def _generator_table(files: SampleFiles) -> int:
+    print("\nSTAGE 2  Generator: the organisers' configs run by us, every row checked against schema and config")
+    failures = 0
+    for check in run_generator_samples(files):
+        counts = ", ".join(f"{name} {n}" for name, n in check.report.records.items())
+        failures += not check.report.ok
+        print(f"  {check.name:<34} {check.report.summary()}")
+        print(f"  {'':<34} rows: {counts}")
+    print("  Validator, checked on the organisers' own rows:")
+    for check in run_validator_samples(files):
+        failures += not check.ok
+        if not check.expected:
+            print(f"  {check.sample.name:<34} {check.report.summary()}" + ("" if check.ok else "  MISMATCH"))
+        else:
+            verdict = "same findings as their expected_results.json" if check.ok else f"MISMATCH: expected {check.expected}"
+            print(f"  {check.sample.name:<34} {len(check.report.findings)} findings, {verdict}")
+    print("\nSTEP 4   Mutation: the organisers' defect configs run by us on our valid rows; the validator must")
+    print("         find every bad ledger entry (row and check) and nothing else")
+    for check in run_mutation_samples(files):
+        failures += not check.ok
+        classes = Counter(e.case_class for e in check.result.ledger if e.record_position)
+        print(f"  {check.name:<34} {len(check.result.allocation)} rules, rows changed: "
+              + ", ".join(f"{c} {n}" for c, n in sorted(classes.items())))
+        print(f"  {'':<34} {check.reconciliation.summary()}"
+              + (f"; SHORT: {', '.join(check.shortfalls)}" if check.shortfalls else ""))
     return failures
 
 

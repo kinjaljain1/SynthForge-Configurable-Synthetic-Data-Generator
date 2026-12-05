@@ -1,10 +1,11 @@
-"""Record shape helpers: field order, flattened columns for tables, parent-first entity order."""
+"""Record shape helpers: field order and flattened columns for tables (parent_first lives in canonical/order.py)."""
 from __future__ import annotations
 
 from collections.abc import Iterator
 from typing import Any
 
-from ...canonical import CanonicalSchema, Entity, FieldSpec
+from ...canonical import FieldSpec
+from ...canonical.order import parent_first  # noqa: F401  (used by the SQL engine)
 
 
 def ordered(record: dict[str, Any], fields: list[FieldSpec]) -> dict[str, Any]:
@@ -42,22 +43,3 @@ def dig(record: dict[str, Any], path: list[str]) -> Any:
 def has_unknown_fields(record: dict[str, Any], fields: list[FieldSpec]) -> bool:
     known = {f.name for f in fields}
     return any(key not in known for key in record)
-
-
-def parent_first(schema: CanonicalSchema, entities: list[Entity]) -> list[Entity]:
-    """Entities ordered so every parent comes before its children (otherwise schema order),
-    so SQL INSERT files load with foreign keys switched on."""
-    remaining = list(entities)
-    names = {e.name for e in entities}
-    done: list[Entity] = []
-    while remaining:
-        for entity in remaining:
-            parents = {r.parent for r in schema.relationships
-                       if r.child == entity.name and r.parent != entity.name and r.parent in names}
-            if parents <= {d.name for d in done}:
-                done.append(entity)
-                remaining.remove(entity)
-                break
-        else:
-            raise ValueError("the relationships form a cycle, so there is no parent-first order")
-    return done

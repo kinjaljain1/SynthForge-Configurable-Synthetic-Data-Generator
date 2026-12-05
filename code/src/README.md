@@ -6,8 +6,11 @@ SynthForge works in three stages. Each stage only talks to the next through a co
 schema file: SQL, JSON Schema, OpenAPI, CSV dictionary or canonical JSON
    │   STAGE 1  converters, one per schema format
    ▼
-canonical schema (the common format)
-   │   STAGE 2  generator (next step)
+canonical schema (the common format)          + generation config (counts, weights, ranges, seed)
+   │   STAGE 2  generator: the full volume of valid rows
+   │            validator: every row checked against the schema and the config -> must be 0 findings
+   │   STEP 4   mutation: defects, anomalies and boundary values by the config and its profile,
+   │            each recorded in anomaly_ledger.csv; checked again: every bad entry found, nothing else
    ▼
 dataset: the rows, made once
    │   STAGE 3  output engines, one per data format
@@ -15,8 +18,8 @@ dataset: the rows, made once
 CSV · JSON · JSON Lines · XML · XLSX · Parquet · SQL INSERT
 ```
 
-Stages 1 and 3 are built. Until the generator exists, the engines take rows from existing
-JSON files (the organisers' sample packs), which is also how we test them.
+Stages 1, 2, step 4 (dataset mode) and 3 are built. The engines can also write rows that already exist
+as JSON files (the organisers' sample packs), which is how we test them.
 
 ## Layout
 
@@ -24,6 +27,11 @@ JSON files (the organisers' sample packs), which is also how we test them.
 | --- | --- |
 | `synthforge/canonical/` | The common schema format as Pydantic models, plus consistency checks |
 | `synthforge/converters/` | **Stage 1.** One module per schema format, all producing the common format |
+| `synthforge/generator/` | **Stage 2.** Reads the generation config and makes the full volume of valid rows |
+| `synthforge/validator/` | Checks rows against the schema and the config, with the organisers' check names |
+| `synthforge/profiles.py` | The nine generation profiles (valid, mixed_quality, negative, boundary, ...) |
+| `synthforge/mutation/` | **Step 4.** Defects, anomalies and boundary values, the anomaly ledger, and its reconciliation |
+| `synthforge/pipeline.py` | One run: generate, validate (must be 0 findings), mutate, check again against the ledger, write |
 | `synthforge/dataset/` | The rows: `Dataset` (schema + rows per entity), how each type is held, readers for JSON data |
 | `synthforge/engines/` | **Stage 3.** One output engine per format family, all writing the same `Dataset` |
 | `synthforge/compare.py` | Compares two canonical schemas (ours against the organisers') |
@@ -34,6 +42,54 @@ JSON files (the organisers' sample packs), which is also how we test them.
 Inside `converters/` and `engines/` the shape is the same: `base.py` says what every
 converter or engine looks like, `registry.py` picks one by format, each format has its
 own module, and `common/` holds the helpers they share.
+
+## Stage 2: the generator and the validator
+
+The generator reads the organisers' `generation_config.json` as it is:
+
+| Config | What the generator does |
+| --- | --- |
+| `seed` | One random stream per entity and field, all from this seed: same seed, same rows |
+| `volume` | Fixed counts (`customers: 40`), children per parent (`order_items: 1-4 per order`) or a chance per parent (`loyalty_accounts: 60%`) |
+| `distributions` | `uniform`, `normal`, `weighted`, `sequential`, `skewed`, `optional_parent` (with `null_rate`) |
+| `date_range` | Narrows a date field (`orders.order_date` between June and November) |
+| a field name at the top | Fixes that field for every row (`event_date` in P05) |
+
+| What | How |
+| --- | --- |
+| Values | Inside each field's limits (length, min/max, scale, pattern, enum). Realistic fictional names, companies and products; emails `first.last.N@example.test`, websites `*.example.com`, phones `+1-555-01xx` |
+| Keys | Numbered when the pattern allows (`SUP-001`), otherwise random and unique; a key made of the parent's key plus a number counts `1, 2, 3` per parent (`line_no`) |
+| Relationships | Every foreign key points at a real parent; one-to-one parents are used once; a price shared by name with the parent is copied (`order_items.unit_price` = the product's price) |
+| Rules | `conditional_required`, `min_age`, `max_duration_minutes`, `compare`, `derived_product`, then `derived_sum` once the children exist |
+
+The validator then checks every row against the schema (`required`, `type`, `enum`, `pattern`,
+`length`, `range`, `array_size`, `unique`, `primary_key_unique`, `duplicate_record`,
+`referential_integrity`, `cardinality`, `unknown_field`, `rule:Rxx`) and against the config
+(`config:volume`, `config:date_range`, `config:distribution`, `config:fixed_value`). It reports
+root causes only, as the organisers do. The run stops unless there are 0 findings, and only then
+can step 4 corrupt rows on purpose. We test against these constraints, not against the
+organisers' particular random values, which no other random generator could reproduce.
+
+## Step 4: defects, anomalies and boundary values
+
+Only after the valid rows pass are some of them changed on purpose, by the config's
+`quality_mix`, `defects` and `boundary_cases` and by its `profile`:
+
+| What | How |
+| --- | --- |
+| How many rows | Per table and class (bad, anomaly, boundary_valid): `round_half_up(rows × percentage / 100)`, the percentage from the entity, else the dataset, else the profile. Rules with a count, percentage or record positions take their rows first; weighted rules share the rest (largest remainder) |
+| Which defects | The config's rules. A table with a budget and no rules gets the profile's suggested defects, but only those the table can take (no date defect on a table without dates) |
+| Order | Anomalies (derived fields recalculated) → boundary values → order totals recalculated → bad defects (not repaired) |
+| One change per row | Rows are picked at random from the seed. Each change is checked at once: a bad defect must give exactly its check, an anomaly or boundary value none, and no change may reuse another row's unique value or key. Otherwise it is undone and another row is tried |
+| No knock-ons | An orphan rule removes a parent that nothing else points to. A broken link to an order recalculates that order's total without the item. A copied row only reports `duplicate_record` / `primary_key_unique` |
+| Profile settings | `sparse` leaves 70% of free optional fields empty; `boundary` puts out-of-range values just outside the limit |
+
+Every change is a line in `anomaly_ledger.csv` (the organisers' columns). The changed rows are
+then validated against the schema and matched with the ledger: every bad entry must be found,
+at its row and with its check, and nothing else; otherwise the run stops. For P05 (fixed
+volume) the findings equal the organisers' expected results check for check; for P02 they
+differ only where the random row counts differ. Event-stream defects (pipeline mode) and
+nested API fields (api mode) are not done yet; such configs stop with a message saying so.
 
 ## Stage 3: the output engines
 
@@ -65,6 +121,8 @@ export PYTHONPATH=code/src
 
 python -m synthforge formats                                   # what we read and write
 python -m synthforge convert my_schema.sql -o my_schema.canonical.json
+python -m synthforge generate my_generation_config.json --out output     # generate, validate, mutate, write
+python -m synthforge generate my_config.json --profile negative --out output   # another built-in profile
 python -m synthforge export my_schema.canonical.json my_rows/ --formats csv,parquet --out output/data
 python -m synthforge samples                                   # every organiser answer key, scored
 ```
@@ -80,6 +138,16 @@ python -m synthforge samples                                   # every organiser
 | shipment_event.v2.schema.json | JSON Schema | 100% | 0 | none |
 | appointments.openapi.yaml | OpenAPI | 94.2% | 0 | 4 × date-time min/max |
 | event_registration.data_dictionary.csv | CSV dictionary | 100% | 0 | none |
+
+**Stage 2**, the organisers' configs run by our generator, and our validator on their rows:
+
+| Sample | Result |
+| --- | --- |
+| P01 config (6 related tables) | 386 rows, 0 findings against schema and config |
+| P05 config (registration form) | 30 rows, 0 findings |
+| Organisers' P01 rows (valid) | 0 findings |
+| Organisers' P02 rows (bad data) | 33 findings, the same checks and tables as their `expected_results.json` |
+| P01 config at 250 times the volume | 91,891 rows in about 4 seconds, 0 findings |
 
 **Stage 3**, the organisers' rows written in every format and compared file by file:
 

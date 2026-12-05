@@ -61,3 +61,34 @@ def test_samples_command_scores_both_stages(samples, tmp_path, capsys):
     assert "retail_orders.sql" in out and "refused as expected" in out
     assert len(list((tmp_path / "canonical").glob("*.canonical.json"))) == 5
     assert (tmp_path / "engines_1" / "csv" / "customers.csv").is_file()
+
+
+def test_generate_makes_valid_rows_and_writes_them(tmp_path, capsys):
+    (tmp_path / "pets.sql").write_text(DDL)
+    config = tmp_path / "generation_config.json"
+    config.write_text(json.dumps({"seed": 3, "schema": {"path": "pets.sql"}, "volume": {"pets": 12},
+                                  "distributions": {"pets.kind": {"type": "weighted", "weights": {"CAT": 1}}},
+                                  "outputs": {"formats": ["csv", "json"]}}))
+    assert main(["generate", str(config), "--out", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert "0 findings" in out
+    rows = json.loads((tmp_path / "out/data/json/pets.json").read_text())
+    assert len(rows) == 12 and {r["kind"] for r in rows} == {"CAT"} and [r["pet_id"] for r in rows] == list(range(1, 13))
+    assert not (tmp_path / "out/data/xml").exists()               # only the config's formats
+
+
+def test_generate_names_a_missing_schema(tmp_path, capsys):
+    config = tmp_path / "generation_config.json"
+    config.write_text(json.dumps({"schema": {"path": "nowhere.sql"}, "volume": {}}))
+    assert main(["generate", str(config)]) == 1
+    assert "nowhere.sql" in capsys.readouterr().err
+
+
+def test_generate_accepts_the_folder_holding_the_config(tmp_path):
+    (tmp_path / "pets.sql").write_text(DDL)
+    (tmp_path / "input").mkdir()
+    (tmp_path / "input" / "generation_config.json").write_text(json.dumps({"schema": {"path": "pets.sql"},
+                                                                           "volume": {"pets": 3}}))
+    assert main(["generate", str(tmp_path / "input"), "--out", str(tmp_path / "out"), "--formats", "csv"]) == 0
+    assert (tmp_path / "out/data/csv/pets.csv").read_text().count("\n") == 4
+    assert main(["generate", str(tmp_path)]) == 1                 # a folder with no config: a clear error
