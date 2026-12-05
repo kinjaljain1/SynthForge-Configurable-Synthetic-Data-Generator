@@ -241,8 +241,8 @@ records the SHA-256 of the config, the schema file and every output file.
 
 ## Team
 Team T36. Members (from `submission.yaml`):
-- [kinjaljain1](https://github.com/kinjaljain1)
-- [khushi-infinity](https://github.com/khushi-infinity)
-- [Aricode2005](https://github.com/Aricode2005)
-- [sufianabcy](https://github.com/sufianabcy)
-- [utkrshm](https://github.com/utkrshm)
+- [kinjaljain1](https://github.com/kinjaljain1): frontend (the wizard web app)
+- [khushi-infinity](https://github.com/khushi-infinity): frontend (the wizard web app)
+- [Aricode2005](https://github.com/Aricode2005): backend and core engine
+- [sufianabcy](https://github.com/sufianabcy): backend and core engine
+- [utkrshm](https://github.com/utkrshm): backend and core engine
