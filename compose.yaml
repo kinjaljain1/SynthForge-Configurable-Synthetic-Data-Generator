@@ -1,0 +1,9 @@
+# docker compose up --build   ->   http://localhost:8080
+services:
+  synthforge:
+    build: .
+    image: synthforge
+    env_file: .env.example
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
