@@ -6,6 +6,7 @@
     python -m synthforge export retail_orders.canonical.json data/json --formats csv,parquet --out build/data
     python -m synthforge compare ours.canonical.json reference.canonical.json
     python -m synthforge samples                         every organiser answer key, scored
+    python -m synthforge serve                           the web app and its API on http://127.0.0.1:8000
 
 convert (stage 1) turns a schema into the common format. generate (stage 2) makes valid rows
 from a generation config and checks them, then adds the defects, anomalies and boundary values
@@ -97,11 +98,27 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("--soft", action="store_true", help="also list description and title differences")
     compare.set_defaults(run=_compare)
 
+    serve = commands.add_parser("serve", help="run the web app and its API (needs fastapi and uvicorn)")
+    serve.add_argument("--host", default="127.0.0.1", help="address to listen on (default 127.0.0.1)")
+    serve.add_argument("--port", type=int, default=8000, help="port (default 8000)")
+    serve.set_defaults(run=_serve)
+
     samples = commands.add_parser("samples", help="score the converters and engines against the organisers' samples")
     samples.add_argument("--samples", help=f"sample zip or unzipped folder (default: {SAMPLE_ZIP} in this or a parent folder)")
     samples.add_argument("--out", help="folder to keep what we wrote (default: a temporary folder)")
     samples.set_defaults(run=_samples)
     return parser
+
+
+def _serve(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+    except ImportError:
+        raise OSError("the web server needs fastapi and uvicorn: pip install -r code/requirements.txt") from None
+    from .server import create_app
+    print(f"SynthForge web app and API on http://{args.host}:{args.port}  (Ctrl+C to stop)")
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    return 0
 
 
 def _formats(args: argparse.Namespace) -> int:

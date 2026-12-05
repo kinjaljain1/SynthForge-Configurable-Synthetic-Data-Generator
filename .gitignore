@@ -8,3 +8,6 @@ dist/
 build/
 target/
 .DS_Store
+
+# built web app (python3 code/frontend/build.py)
+code/frontend/dist/

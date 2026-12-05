@@ -221,3 +221,15 @@ used. On Python 3.10 the tables are compared by value instead.
   `@register` that writes `build()`, and add it to the import line in `converters/__init__.py`.
 - **Output format:** create `synthforge/engines/<format>_engine.py` with an `OutputEngine` subclass
   marked `@register` that writes `write()`, and add it to the import line in `engines/__init__.py`.
+
+## The web page
+
+`python -m synthforge serve` starts the backend on http://127.0.0.1:8000 (`--port` to change it).
+
+* **`/`, upload and generate.** Upload `generation_config.json` and the schema it names (any format we read;
+  Stage 1 detects which), optionally a profile JSON, or one `.zip` of them. The backend runs the same pipeline as
+  `generate` and offers everything it wrote as one zip: the data in each format, `anomaly_ledger.csv`, the quality
+  report and the manifest. API: `POST /api/v1/runs` (multipart `files`), `GET /api/v1/runs/{id}/download`.
+* **`/wizard`, the step-by-step web app** in `code/frontend`. Its API (`/api/v1/generation-jobs`, see
+  `code/frontend/docs/API.md`) is served by `synthforge/server/adapter.py`, which translates the wizard's
+  configuration and profile into the organisers' format.
