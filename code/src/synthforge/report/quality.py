@@ -18,7 +18,10 @@ stream (pipeline mode) a row's position is file:line, and a batch-level entry (m
 volume spike, timestamp gap, distribution shift) is matched by its checkpoint id with the
 validator's batch finding; batch_findings lists those. Anything found
 that the ledger doesn't explain is listed as unexplained. The status is PASS when nothing is
-missed or unexplained, every rule got all its rows, and every file reads back.
+missed or unexplained and every file reads back. A rule that got fewer rows than it asked for
+(for example an orphan rule when no parent has few enough children) is listed in the notes and
+in defects_by_type, but doesn't fail the run: what was made is still fully accounted for, and
+the organisers' samples report such a run as PASS too.
 """
 from __future__ import annotations
 
@@ -128,7 +131,7 @@ def quality_report(inp: ReportInput) -> dict[str, Any]:
         o.pop("error", None)
     total = sum(inp.records.values())
     valid = total - sum(len(rows) for rows in t.failing_rows.values())
-    status = "PASS" if not (t.missed or t.unexplained or shortfalls or unreadable) else "FAIL"
+    status = "PASS" if not (t.missed or t.unexplained or unreadable) else "FAIL"     # a short rule is a note
     report: dict[str, Any] = {
         "report_version": REPORT_VERSION,
         "pack_id": inp.pack_id,

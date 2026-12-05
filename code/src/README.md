@@ -191,7 +191,7 @@ Every `generate` run ends with three files next to `anomaly_ledger.csv`, in the 
 | --- | --- |
 | Expected | From the ledger: every bad entry at its row with its check, and every anomaly on a field that an `anomaly_checks` entry looks at |
 | Found | The validator's findings on the written rows, plus the flags of the config's `anomaly_checks` (IQR `outlier`, computed over rows with no failure) |
-| PASS | Nothing missed, nothing unexplained, every rule got all its rows, and every file reads back with the number of records written (SQL is loaded into an in-memory SQLite database) |
+| PASS | Nothing missed, nothing unexplained, and every file reads back with the number of records written (SQL is loaded into an in-memory SQLite database). A rule that got fewer rows than it asked for is listed in `summary.notes` and `defects_by_type` but doesn't fail the run, as in the organisers' samples |
 | Paths | Relative to the folder above the output folder: with `--out <pack>/output` they read `output/data/...` and `input/generation_config.json`, as in the samples |
 | Reruns | Every file the manifest hashes is byte-identical on a rerun (same config, seed and version). `generated_at` is only in the manifest; set `SOURCE_DATE_EPOCH` to fix it too |
 

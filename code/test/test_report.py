@@ -149,3 +149,15 @@ def test_read_back_runs_sql_inserts(tmp_path):
 @pytest.mark.parametrize("values, expected", [([1, 2, 3, 4], ("1.75", "3.25")), ([1, 1, 2, 3, 3, 4, 20], ("1.5", "3.5"))])
 def test_quartiles_interpolate_between_ranks(values, expected):
     assert quartiles([Decimal(v) for v in values]) == tuple(Decimal(e) for e in expected)
+
+
+def test_a_rule_short_of_rows_is_a_note_not_a_failure(samples, tmp_path):
+    """mixed_quality on P01 suggests orphaning 2 order lines, but every product has more lines than
+    that, so the rule gets 0 rows. What was made is fully accounted for: PASS, with a note."""
+    code, out = _generate(samples, tmp_path, "P01_retail_orders_valid", "--profile", "mixed_quality")
+    report = json.loads((out / "quality_report.json").read_text())
+    assert code == 0 and report["summary"]["status"] == "PASS"
+    assert report["summary"]["missed_defects"] == report["summary"]["unexplained_findings"] == 0
+    assert any(n.startswith("rule short of rows: ") and "ORPHAN_RECORD" in n for n in report["summary"]["notes"])
+    orphan = next(d for d in report["defects_by_type"] if d["defect_id"] == "ORPHAN_RECORD")
+    assert orphan["injected_rows"] < orphan["requested_rows"]
