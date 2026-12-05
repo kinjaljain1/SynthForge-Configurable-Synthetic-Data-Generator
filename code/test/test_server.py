@@ -362,7 +362,50 @@ def test_the_uploaded_profile_is_the_one_used(client, samples):
     for bad in (b"not json", b"[1, 2]", b'{"suggested_defects": [1]}'):
         files[-1] = ("profile", ("p.json", bad, "application/json"))
         r = client.post("/api/v1/runs", files=files)
-        assert r.status_code == 422 and "p.json is not a profile JSON" in r.json()["message"], (bad, r.text)
+        assert r.status_code == 422 and "p.json is not a" in r.json()["message"], (bad, r.text)
+
+
+# What an uploaded profile must not be, and the reason the server gives (fictional documents).
+WRONG_PROFILES = [
+    (b"{oops", "not valid JSON"),
+    (b'{"profile_id": "x"}', "no quality_mix object"),
+    (b'{"quality_mix": {"bad_pct": 5}}', "no profile_id"),
+    (b'{"profile_id": "x", "quality_mix": {"note": 1}}', "none of bad_pct, anomaly_pct, boundary_valid_pct"),
+    (b'{"profile_id": "x", "quality_mix": {"bad_pct": "<0-100>"}}', 'quality_mix.bad_pct must be a number from 0 to 100, not "<0-100>"'),
+    (b'{"profile_id": "x", "quality_mix": {"bad_pct": 140}}', "quality_mix.bad_pct must be a number from 0 to 100, not 140"),
+    (b'{"profile_id": "x", "quality_mix": {"bad_pct": 5}, "suggested_defects": [{"defect_id": "MADE_UP"}]}',
+     "suggested_defects[0] names an unknown defect MADE_UP"),
+    (b'{"seed": 1, "volume": {"a": 1}, "schema": {"path": "a.sql"}}', "looks like a generation config"),
+]
+
+
+@pytest.mark.parametrize("document,reason", WRONG_PROFILES)
+def test_a_wrong_profile_is_refused_with_the_reason(client, samples, document, reason):
+    files = _upload(samples, PACKS["P02"], profile=False) + [("profile", ("wrong.json", document, "application/json"))]
+    r = client.post("/api/v1/runs", files=files)
+    assert r.status_code == 422, r.text
+    assert "wrong.json is not a" in r.json()["message"] and reason in r.json()["message"], r.text
+
+
+def test_a_wrong_profile_is_refused_even_when_no_profile_is_needed(client, samples):
+    files = _upload(samples, PACKS["P01"], profile=False) + [("profile", ("wrong.json", b'{"profile_id": "x"}', "application/json"))]
+    r = client.post("/api/v1/runs", files=files)
+    assert r.status_code == 422 and "no quality_mix object" in r.json()["message"], r.text
+
+
+def test_the_organisers_profiles_are_accepted_and_their_template_is_not(samples):
+    from synthforge.profiles import profile_problems
+    folder = "02_generation_config/profiles/"
+    for name in ("anomaly_rich", "boundary", "high_volume", "mixed_quality", "negative", "schema_drift", "sparse", "valid"):
+        assert profile_problems(json.loads(samples.read_bytes(f"{folder}{name}.json"))) == [], name
+    assert profile_problems(json.loads(samples.read_bytes(f"{folder}custom.json")))      # an unfilled template
+
+
+def test_a_missing_profile_is_explained_for_the_p02_config(client, samples):
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P02"], profile=False))
+    assert r.status_code == 422, r.text
+    message = r.json()["message"]
+    assert "asks for defects or anomalies" in message and "needs a profile" in message and "mixed_quality.json" in message
 
 
 def test_what_counts_as_asking_for_defects_or_anomalies():
