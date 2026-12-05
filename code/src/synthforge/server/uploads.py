@@ -5,11 +5,11 @@ the server's own disk:
 
     config    generation_config.json (required)
     schemas   one or more schema files (required): SQL DDL, JSON Schema, OpenAPI, a CSV data
-              dictionary or canonical JSON; the format of each is detected by stage 1. The main
-              schema is the one named by the config's schema.path or, if that file is not
-              uploaded, by schema.also_available_as. When it is not canonical JSON, stage 1
-              converts it and the canonical JSON is kept with the run. The others are there for
-              anything else the config names (P03's schema drift names a second schema).
+              dictionary or canonical JSON. Stage 1 detects the format of each from its content;
+              canonical JSON is used as it is, and the other formats are converted to canonical
+              JSON (kept with the run) only when the canonical JSON uploaded is not enough. File
+              names and the config's schema.path are not used. The schema with the config's entities is the main one;
+              a later version of it is a schema drift's target (P03 drifts to version 2).
     profile   a profile JSON (optional; otherwise the built-in profile the config names)
 
 Then the same run as `python -m synthforge generate`: valid data checked against schema and
@@ -80,159 +80,162 @@ def read_config(f: UploadedFile) -> dict[str, Any]:
 
 
 @dataclass
-class SchemaChoice:
-    """The schemas a run uses, as stage 1 read them.
-
-    main/format/schema: the main schema's upload, the format stage 1 read it as and the canonical
-    schema it became. converted: each canonical JSON file the config names (schema.path, a drift's
-    to_schema) that was not uploaded, made by stage 1 from the upload of the same schema in
-    another format, as file name -> (upload it came from, canonical schema)."""
-    main: UploadedFile
+class ReadSchema:
+    """One uploaded schema file, as stage 1 read it."""
+    upload: UploadedFile
     format: str
     schema: CanonicalSchema
-    uploads: list[UploadedFile]
-    converted: dict[str, tuple[UploadedFile, CanonicalSchema]] = field(default_factory=dict)
+
+    @property
+    def converted(self) -> bool:
+        return self.format != "canonical_json"
+
+    def describe(self) -> str:
+        return f"{self.upload.name} ({self.format}, {self.schema.schema_id} {self.schema.schema_version})"
+
+
+@dataclass
+class SchemaChoice:
+    """The schemas a run uses. main: the schema the data is made from. drift: each schema drift's
+    params.to_schema -> the uploaded schema it drifts to. unused: uploads the run does not need
+    (for example the same schema in a second format). unused_uploads: uploads in another format
+    that were not converted at all, because the canonical JSON uploaded was enough."""
+    main: ReadSchema
+    drift: dict[str, ReadSchema]
+    unused: list[ReadSchema]
+    uploads: list[UploadedFile]                             # the uploads that were read
     notes: list[str] = field(default_factory=list)
-
-
-_FORMAT_TAGS = (".canonical", ".schema", ".openapi", ".data_dictionary", ".dictionary", ".ddl")
-
-
-def schema_stem(name: str) -> str:
-    """The name a schema goes by whatever its format: shipment_event.v2.schema.json,
-    shipment_event.v2.canonical.json and shipment_event.v2.sql are all shipment_event.v2."""
-    stem = PurePosixPath(name).name
-    stem = stem[:stem.rfind(".")] if "." in stem else stem
-    for tag in _FORMAT_TAGS:
-        if stem.endswith(tag):
-            return stem[:-len(tag)]
-    return stem
-
-
-def schema_names(config: dict[str, Any]) -> list[str]:
-    """The file names the config accepts as its schema, in order of preference: schema.path, then
-    each of schema.also_available_as (the same schema in another format)."""
-    block = config.get("schema") or {}
-    if not isinstance(block, dict):
-        return []
-    others = block.get("also_available_as") or []
-    paths = [block.get("path")] + ([others] if isinstance(others, str) else list(others))
-    names: list[str] = []
-    for p in paths:
-        name = PurePosixPath(str(p)).name if p else ""
-        if name and name not in names:
-            names.append(name)
-    return names
+    unused_uploads: list[UploadedFile] = field(default_factory=list)   # not converted: canonical JSON was enough
 
 
 def conversion_hints(config: dict[str, Any]) -> Hints:
-    """What the config says that a schema file in another format may not: the name of the record
-    type a CSV data dictionary or a JSON Schema describes without naming it. That is the stream's
-    entity in pipeline mode, else the one entity the volume names."""
+    """What the config says that a schema file may not: the name of the record type a CSV data
+    dictionary or a JSON Schema describes without naming it. That is the stream's entity in
+    pipeline mode, else the one entity the volume names."""
+    entity = _config_entities(config)
+    return Hints(entity_name=entity[0] if len(entity) == 1 else None)
+
+
+def _config_entities(config: dict[str, Any]) -> list[str]:
+    """The entities the config makes data for: the pipeline's stream, else the volume's keys."""
     pipeline = config.get("pipeline")
-    entity = pipeline.get("stream") if isinstance(pipeline, dict) else None
+    if isinstance(pipeline, dict) and pipeline.get("stream"):
+        return [str(pipeline["stream"])]
     volume = config.get("volume")
-    if not entity and isinstance(volume, dict) and len(volume) == 1:
-        entity = next(iter(volume))
-    return Hints(entity_name=str(entity) if entity else None)
+    return [str(k) for k in volume] if isinstance(volume, dict) else []
 
 
-def _canonical_paths(config: Any) -> list[str]:
-    """Every canonical JSON file name the config points at (schema.path, a drift's to_schema, ...)."""
+def _drift_targets(config: dict[str, Any]) -> list[str]:
+    """Each SCHEMA_DRIFT rule's params.to_schema, in the config's order."""
     found: list[str] = []
-    def walk(value: Any) -> None:
-        if isinstance(value, dict):
-            for v in value.values():
-                walk(v)
-        elif isinstance(value, list):
-            for v in value:
-                walk(v)
-        elif isinstance(value, str) and value.endswith(".canonical.json"):
-            name = PurePosixPath(value).name
-            if name not in found:
-                found.append(name)
-    walk(config)
+    for item in config.get("defects") or []:
+        if isinstance(item, dict) and item.get("defect_id") == "SCHEMA_DRIFT":
+            target = (item.get("params") or {}).get("to_schema")
+            if target and str(target) not in found:
+                found.append(str(target))
     return found
 
 
-def read_schemas(schemas: list[UploadedFile], config: dict[str, Any]) -> SchemaChoice:
-    """Pick the main schema from the uploads and turn every schema that is not canonical JSON
-    into canonical JSON with stage 1.
+def _version(schema: CanonicalSchema) -> tuple:
+    """schema_version for sorting: 1.10.0 after 1.9.0; anything that is not numbers sorts as text."""
+    parts = str(schema.schema_version or "").split(".")
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts)
 
-    Every format stage 1 reads is accepted (SQL DDL, JSON Schema, OpenAPI, CSV data dictionary,
-    canonical JSON). The main schema is the first upload named by schema.path or, failing that,
-    by schema.also_available_as; with one usable upload and no name match, that one is used.
-    Each other canonical file the config names (a drift's to_schema) and that was not uploaded
-    is made from the upload with the same stem. An upload stage 1 can't convert is passed over
-    with a note, unless nothing else is left."""
+
+def read_schemas(schemas: list[UploadedFile], config: dict[str, Any]) -> SchemaChoice:
+    """Read the uploaded schemas by their format; file names and the config's schema.path play
+    no part. Canonical JSON is used as it is. Any other format (SQL DDL, JSON Schema, OpenAPI,
+    a CSV data dictionary) is converted to canonical JSON by stage 1, and only when the canonical
+    JSON uploaded does not already give the run what it needs (see _choose)."""
     if not schemas:
         raise UploadError("upload at least one schema file")
     names = [f.name for f in schemas]
     if len(set(names)) != len(names):
         raise UploadError("two schema files have the same name: " + ", ".join(sorted({n for n in names if names.count(n) > 1})))
-    hints = conversion_hints(config)
-    readable: dict[str, tuple[str, CanonicalSchema]] = {}
-    problems: dict[str, str] = {}
+    canonical: list[ReadSchema] = []
+    others: list[tuple[UploadedFile, str]] = []
     for f in schemas:
         try:
             fmt = detect_format(f.text, f.name)
         except Exception:
             raise UploadError(f"{f.name} is not a schema we can read (SQL DDL, JSON Schema, OpenAPI, CSV data "
                               "dictionary or canonical JSON)") from None
-        try:
-            readable[f.name] = (fmt, convert_text(f.text, fmt, hints if fmt != "canonical_json" else None,
-                                                  filename=f.name).schema)
-        except Exception as e:                              # stage 1 says why (for example a sample-data CSV)
-            problems[f.name] = f"{f.name} could not be read as {fmt}: {e}"
-
-    wanted = schema_names(config)
-    by_name = {f.name: f for f in schemas}
-    main = next((by_name[n] for n in wanted if n in readable), None)
-    if main is None and len(readable) == 1:
-        main = by_name[next(iter(readable))]
-    if main is None:
-        if not readable:
-            raise UploadError("none of the uploaded schemas could be read: " + "; ".join(problems.values()))
-        accepted = " or ".join(wanted) if wanted else "no file"
-        unusable = [problems[n] for n in wanted if n in problems]
-        raise UploadError(f"the config's schema.path (or also_available_as) names {accepted}, and none of the "
-                          f"uploaded schemas ({', '.join(names)}) is one of them that can be read; rename one or "
-                          "upload only the one to use" + (f" ({'; '.join(unusable)})" if unusable else ""))
-    fmt, schema = readable[main.name]
-
-    converted: dict[str, tuple[UploadedFile, CanonicalSchema]] = {}
-    main_canonical = wanted[0] if wanted and wanted[0].endswith(".canonical.json") else \
-        schema_stem(main.name) + ".canonical.json"
-    if fmt != "canonical_json" and main_canonical not in by_name:
-        converted[main_canonical] = (main, schema)
-    for name in _canonical_paths(config):                   # drift targets and any other canonical file named
-        if name in by_name or name in converted or name == main_canonical:
+        if fmt != "canonical_json":
+            others.append((f, fmt))
             continue
-        source = next((f for f in schemas if f.name in readable and readable[f.name][0] != "canonical_json"
-                       and schema_stem(f.name) == schema_stem(name)), None)
-        if source is None:
-            raise UploadError(f"the config also names {name} (for example a schema drift's to_schema); upload it, "
-                              f"or the same schema in another format (named {schema_stem(name)}.<format>)")
-        converted[name] = (source, readable[source.name][1])
-    notes = [problems[f.name] for f in schemas if f.name in problems]
-    return SchemaChoice(main, fmt, schema, schemas, converted, notes)
+        try:
+            canonical.append(ReadSchema(f, fmt, CanonicalSchema.from_json(f.text)))
+        except Exception as e:
+            raise UploadError(f"{f.name} is canonical JSON that does not follow the canonical model: {e}") from None
+
+    if canonical:                                           # canonical JSON alone, if it is enough
+        try:
+            choice = _choose(canonical, config)
+        except UploadError:
+            if not others:
+                raise
+        else:
+            choice.unused_uploads = [f for f, _ in others]
+            return choice
+
+    hints = conversion_hints(config)                        # else stage 1 converts the other formats
+    readable = list(canonical)
+    notes: list[str] = []
+    for f, fmt in others:
+        try:
+            readable.append(ReadSchema(f, fmt, convert_text(f.text, fmt, hints, filename=f.name).schema))
+        except Exception as e:                              # stage 1 says why (for example a CSV of sample rows)
+            notes.append(f"{f.name} not used: it could not be read as {fmt}: {e}")
+    if not readable:
+        raise UploadError("none of the uploaded schemas could be read: " + "; ".join(notes))
+    choice = _choose(readable, config)
+    choice.notes = notes + choice.notes
+    return choice
 
 
-def _referenced_paths(config: Any, name: str) -> set[str]:
-    """Every path string in the config that ends with this file name (schema.path, a drift's to_schema, ...)."""
-    found: set[str] = set()
-    def walk(value: Any) -> None:
-        if isinstance(value, dict):
-            for v in value.values():
-                walk(v)
-        elif isinstance(value, list):
-            for v in value:
-                walk(v)
-        elif isinstance(value, str) and PurePosixPath(value).name == name and not PurePosixPath(value).is_absolute() \
-                and ".." not in PurePosixPath(value).parts:
-            found.add(value)
-    walk(config)
-    return found
+def _choose(readable: list[ReadSchema], config: dict[str, Any]) -> SchemaChoice:
+    """The main schema and the drift targets among the schemas read.
+
+    Schemas with the same entities and version are one schema in several formats; canonical
+    JSON is used when it is among them, else the first other format. The main schema is the one
+    with the entities the config makes data for, at the lowest version; the later versions go,
+    in order, to the config's schema drifts."""
+    groups: dict[tuple, list[ReadSchema]] = {}
+    for r in readable:
+        key = (frozenset(e.name for e in r.schema.entities), _version(r.schema))
+        groups.setdefault(key, []).append(r)
+    unused: list[ReadSchema] = []
+    picked: list[ReadSchema] = []
+    for members in groups.values():
+        best = next((r for r in members if not r.converted), members[0])
+        picked.append(best)
+        unused += [r for r in members if r is not best]
+
+    wanted = set(_config_entities(config))
+    fits = [r for r in picked if wanted <= {e.name for e in r.schema.entities}] if wanted else picked
+    if not fits:
+        raise UploadError(f"none of the uploaded schemas has the entities the config makes data for "
+                          f"({', '.join(sorted(wanted))}): " + "; ".join(
+                              f"{r.describe()} has {', '.join(e.name for e in r.schema.entities)}" for r in picked))
+    fits.sort(key=lambda r: _version(r.schema))
+    main = fits[0]
+    later = [r for r in fits[1:] if _version(r.schema) > _version(main.schema)]
+
+    targets = _drift_targets(config)
+    if len(later) < len(targets):
+        raise UploadError(f"the config's schema drift needs {len(targets)} later version(s) of "
+                          f"{main.schema.schema_id} than {main.schema.schema_version}, and {len(later)} "
+                          "was uploaded; add the version it drifts to, in any schema format")
+    drift = dict(zip(targets, later))
+    unused += [r for r in picked if r is not main and r not in drift.values()]
+    return SchemaChoice(main, drift, unused, [r.upload for r in readable])
+
+
+def _canonical_name(r: ReadSchema) -> str:
+    """The file name stage 1's canonical JSON is saved under: the upload's name, .canonical.json."""
+    stem = PurePosixPath(r.upload.name).name
+    stem = stem[:stem.rfind(".")] if "." in stem else stem
+    return stem + ".canonical.json"
 
 
 def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile], profile_file: UploadedFile | None,
@@ -240,7 +243,7 @@ def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile],
     started = time.monotonic()
     raw = read_config(config_file)
     choice = read_schemas(schemas, raw)
-    main, fmt, schema, all_schemas = choice.main, choice.format, choice.schema, choice.uploads
+    main, schema, all_schemas = choice.main, choice.main.schema, schemas
 
     run_id = "run_" + uuid.uuid4().hex[:12]
     folder = root / run_id
@@ -249,25 +252,17 @@ def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile],
     config_path = inputs / "generation_config.json"
     config_path.write_bytes(config_file.data)
     notes: list[str] = list(choice.notes)
-    for name, (source, made) in choice.converted.items():   # stage 1's canonical JSON, kept with the run
-        text = made.to_json()
-        (inputs / name).write_text(text, encoding="utf-8")
-        for ref in _referenced_paths(raw, name):             # where the config expects it
-            target = folder / ref
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
-        if source is not main:
-            notes.append(f"{name} made from {source.name} by stage 1")
-    canonical = next((n for n, (source, _) in choice.converted.items() if source is main), None)
-    for f in all_schemas:                                  # each schema where the config's paths point (inside the run)
+    names = {f.name for f in all_schemas}
+    for f in all_schemas:                                   # every upload, as it came
         (inputs / f.name).write_bytes(f.data)
-        refs = _referenced_paths(raw, f.name)
-        for ref in refs:
-            target = folder / ref
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(f.data)
-        if f is not main and not refs and not any(src is f for src, _ in choice.converted.values()):
-            notes.append(f"{f.name} was uploaded but the config does not name it")
+    for r in [main, *choice.drift.values()]:                # and stage 1's canonical JSON of each one used
+        if r.converted and _canonical_name(r) not in names:
+            (inputs / _canonical_name(r)).write_text(r.schema.to_json(), encoding="utf-8")
+    for target, r in choice.drift.items():
+        notes.append(f"schema drift to {target}: {r.describe()}"
+                     + (f", converted to canonical JSON as {_canonical_name(r)}" if r.converted else ""))
+    notes += [f"{r.upload.name} not used (the run needs no other schema)" for r in choice.unused]
+    notes += [f"{f.name} not converted: the canonical JSON uploaded is enough" for f in choice.unused_uploads]
     profile: Profile
     if profile_file is not None:
         try:
@@ -281,14 +276,15 @@ def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile],
     config = GenerationConfig.from_dict(raw)
     pack_id = str(raw.get("config_id") or run_id)
     out = folder / "output"
-    result = run(schema, config, out, formats=formats, profile=profile, config_path=config_path, pack_id=pack_id)
+    result = run(schema, config, out, formats=formats, profile=profile, config_path=config_path, pack_id=pack_id,
+                 drift_schemas={target: r.schema for target, r in choice.drift.items()})
 
     steps = [
-        f"schema {main.name} read as {fmt}"
-        + (f", converted to canonical JSON as {canonical}" if canonical else "")
-        + f": {len(schema.entities)} entities, {len(schema.relationships)} "
-        f"relationships, {len(schema.rules)} rules" + (f" (also uploaded: {', '.join(f.name for f in all_schemas if f is not main)})"
-                                                       if len(all_schemas) > 1 else ""),
+        f"schema {main.upload.name} read as {main.format}"
+        + (f", converted to canonical JSON as {_canonical_name(main)}" if main.converted else "")
+        + f": {len(schema.entities)} entities, {len(schema.relationships)} relationships, {len(schema.rules)} rules"
+        + (f" (also uploaded: {', '.join(f.name for f in all_schemas if f is not main.upload)})"
+           if len(all_schemas) > 1 else ""),
         f"valid rows checked against the schema and the config: {result.validation.summary()}",
         f"profile {result.profile.profile_id}: {len(result.mutation.ledger)} ledger entries from "
         f"{len(result.mutation.allocation)} rules",

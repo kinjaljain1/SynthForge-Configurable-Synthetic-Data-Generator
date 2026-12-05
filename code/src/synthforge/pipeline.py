@@ -77,12 +77,15 @@ class RunResult(Made):
 
 
 def make(schema: CanonicalSchema, config: GenerationConfig, profile: Profile | None = None,
-         config_path: str | Path | None = None) -> Made:
-    """Generate, validate (must be 0 findings), mutate, and check the ledger against the validator."""
+         config_path: str | Path | None = None,
+         drift_schemas: dict[str, CanonicalSchema] | None = None) -> Made:
+    """Generate, validate (must be 0 findings), mutate, and check the ledger against the validator.
+    drift_schemas: each SCHEMA_DRIFT rule's params.to_schema, already read; when not given, the
+    files are looked up next to the config."""
     profile = profile or load_profile(config.raw, config_path)
     settings = apply_to_config(profile, config.raw)
     if config.mode == "pipeline":
-        return _make_stream(schema, config, profile, settings, config_path)
+        return _make_stream(schema, config, profile, settings, config_path, drift_schemas)
 
     cases = plan_cases(schema, config) if config.mode == "api" else None
     if cases is None:
@@ -106,14 +109,15 @@ def make(schema: CanonicalSchema, config: GenerationConfig, profile: Profile | N
 
 
 def _make_stream(schema: CanonicalSchema, config: GenerationConfig, profile: Profile, applied: list[str],
-                 config_path: str | Path | None) -> Made:
+                 config_path: str | Path | None, drift_schemas: dict[str, CanonicalSchema] | None = None) -> Made:
     """make() for an event stream: the valid batches, checked (0 findings), the stream defects, checked again."""
     settings = StreamSettings.from_config(config.raw, schema)
     clean = generate_stream(schema, config, settings)
     report = validate_stream(clean, config)
     if not report.ok:
         raise GenerationError(f"the generated events are not valid ({report.summary()}):\n{_first(report)}")
-    mutation = mutate_stream(clean, config, profile, _drift_schemas(config, config_path))
+    drift = drift_schemas if drift_schemas is not None else _drift_schemas(config, config_path)
+    mutation = mutate_stream(clean, config, profile, drift)
     final = validate_stream(mutation.stream)
     reconciliation = reconcile(mutation.ledger, final.findings)
     if not reconciliation.ok:
@@ -172,10 +176,12 @@ def _batch_findings(made: Made) -> dict[str, list]:
 def run(schema: CanonicalSchema, config: GenerationConfig, out_dir: str | Path,
         formats: list[str] | None = None, profile: Profile | None = None,
         config_path: str | Path | None = None, pack_id: str | None = None,
-        schema_file: SchemaFile | None = None) -> RunResult:
+        schema_file: SchemaFile | None = None,
+        drift_schemas: dict[str, CanonicalSchema] | None = None) -> RunResult:
     """make(), then write the data and anomaly_ledger.csv under out_dir, then the quality report
-    and the manifest. schema_file: where the schema was read from, for its hash in the manifest."""
-    made = make(schema, config, profile, config_path)
+    and the manifest. schema_file: where the schema was read from, for its hash in the manifest.
+    drift_schemas: see make()."""
+    made = make(schema, config, profile, config_path, drift_schemas)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     ledger_path = out / "anomaly_ledger.csv"

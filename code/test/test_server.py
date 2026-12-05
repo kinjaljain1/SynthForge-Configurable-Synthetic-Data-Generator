@@ -176,20 +176,25 @@ def test_upload_config_and_schema_and_download_the_zip(client, samples, pack):
             "input/generation_config.json"} <= set(names)
 
 
-def test_several_schemas_the_one_the_config_names_is_used(client, samples):
+def test_canonical_json_is_used_as_it_is_and_nothing_else_is_converted(client, samples):
     sql = ("retail_orders.sql", samples.read_bytes(RETAIL_SQL))
     r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P02"], extra_schemas=[sql]), data={"formats": "csv"})
     assert r.status_code == 200, r.text
     run = r.json()
     assert run["steps"][0].startswith("schema retail_orders.canonical.json read as canonical_json")
     assert "also uploaded: retail_orders.sql" in run["steps"][0]
-    assert not any("retail_orders.sql" in n for n in run["notes"])       # the config names it (also_available_as)
+    assert "retail_orders.sql not converted: the canonical JSON uploaded is enough" in run["notes"]
     assert all(f["path"].startswith(("data/csv/", "anomaly", "quality", "manifest")) for f in run["files"])
 
 
-def test_one_schema_with_another_name_is_still_used(client, samples):
+def test_file_names_do_not_matter(client, samples):
     r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P05"], schema_name="my_schema.json"))
     assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
+    sql = ("whatever.txt", samples.read_bytes(RETAIL_SQL))                     # SQL found by its content
+    files = _upload(samples, PACKS["P02"])[:1] + [("schemas", sql + ("text/plain",))]
+    r = client.post("/api/v1/runs", files=files, data={"formats": "csv"})
+    assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
+    assert r.json()["steps"][0].startswith("schema whatever.txt read as sql_ddl, converted to canonical JSON")
 
 
 @pytest.mark.parametrize("names", [
@@ -197,8 +202,8 @@ def test_one_schema_with_another_name_is_still_used(client, samples):
     ["event_registration.data_dictionary.csv"],
 ])
 def test_a_schema_in_another_format_is_converted_to_canonical(client, samples, names):
-    """schema.path names the canonical JSON; without it, the config's also_available_as file is
-    converted by stage 1. A sample-data CSV that stage 1 can't read is passed over with a note."""
+    """P05 from its CSV data dictionary: stage 1 converts it, and the canonical JSON comes back in
+    the zip. A CSV of sample rows, which stage 1 can't read as a schema, is passed over with a note."""
     config = samples.read_bytes(f"03_sample_packs/{PACKS['P05']}/input/generation_config.json")
     files = [("config", ("generation_config.json", config, "application/json"))]
     files += [("schemas", (n, samples.read_bytes(f"01_schemas/web_form/{n}"), "text/csv")) for n in names]
@@ -207,25 +212,26 @@ def test_a_schema_in_another_format_is_converted_to_canonical(client, samples, n
     run = r.json()
     assert run["status"] == "PASS", run
     assert run["steps"][0].startswith("schema event_registration.data_dictionary.csv read as csv_dictionary, "
-                                      "converted to canonical JSON as event_registration.canonical.json")
-    assert any("event_registration.template.csv could not be read" in n for n in run["notes"]) == (len(names) == 2)
+                                      "converted to canonical JSON as event_registration.data_dictionary.canonical.json")
+    assert any(n.startswith("event_registration.template.csv not used") for n in run["notes"]) == (len(names) == 2)
     z = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content))
-    canonical = json.loads(z.read("input/event_registration.canonical.json"))
+    canonical = json.loads(z.read("input/event_registration.data_dictionary.canonical.json"))
     assert [e["name"] for e in canonical["entities"]] == ["registrations"]
 
 
 @pytest.mark.parametrize("v1", ["shipment_event.v1.schema.json", "shipment_event.v1.canonical.json"])
 def test_a_drift_target_in_another_format_is_converted_too(client, samples, v1):
-    """P03's drift names shipment_event.v2.canonical.json; its JSON Schema is converted in its place."""
+    """P03 drifts from version 1 to 2: the later version uploaded is the drift's target, whatever its format."""
     config = samples.read_bytes(f"03_sample_packs/P03_shipment_events_pipeline/input/generation_config.json")
     files = [("config", ("generation_config.json", config, "application/json"))]
     files += [("schemas", (n, samples.read_bytes(f"01_schemas/event_pipeline/{n}"), "application/json"))
-              for n in (v1, "shipment_event.v2.schema.json")]
+              for n in ("shipment_event.v2.schema.json", v1)]                    # order does not matter
     r = client.post("/api/v1/runs", files=files)
     assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
-    assert "shipment_event.v2.canonical.json made from shipment_event.v2.schema.json by stage 1" in r.json()["notes"]
-    r = client.post("/api/v1/runs", files=files[:2])                                   # no drift target at all
-    assert r.status_code == 422 and "also names shipment_event.v2.canonical.json" in r.json()["message"]
+    assert r.json()["steps"][0].startswith(f"schema {v1} read as")
+    assert any(n.startswith("schema drift to ") and "shipment_event.v2.schema.json" in n for n in r.json()["notes"])
+    r = client.post("/api/v1/runs", files=files[:1] + files[2:])                    # no later version
+    assert r.status_code == 422 and "schema drift needs 1 later version" in r.json()["message"]
 
 
 def test_upload_problems_are_explained(client, samples):
@@ -236,9 +242,8 @@ def test_upload_problems_are_explained(client, samples):
     assert r.status_code == 422 and "generation config" in r.json()["message"]
     r = client.post("/api/v1/runs", files=[("config", files[1][1]), ("schemas", files[1][1])])    # schema as config
     assert r.status_code == 422 and "does not look like a generation config" in r.json()["message"]
-    two = files + [("schemas", ("other.sql", samples.read_bytes(RETAIL_SQL), "text/plain"))]
-    two[1] = ("schemas", ("renamed.json",) + files[1][1][1:])                          # none has the configured name
-    r = client.post("/api/v1/runs", files=two)
-    assert r.status_code == 422 and "names retail_orders.canonical.json" in r.json()["message"]
+    other = samples.read_bytes("01_schemas/web_form/event_registration.canonical.json")
+    r = client.post("/api/v1/runs", files=files[:1] + [("schemas", ("x.json", other, "application/json"))])
+    assert r.status_code == 422 and "none of the uploaded schemas has the entities" in r.json()["message"]
     page = client.get("/").text
     assert "1. Generation config" in page and "2. Schema files" in page
