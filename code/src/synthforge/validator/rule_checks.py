@@ -38,7 +38,7 @@ def rule_findings(schema: CanonicalSchema, tables: dict[str, list[Row]],
                 continue
             problem = broken_rule(rule, row, types, schema, tables, flagged)
             if problem:
-                findings.append(Finding(f"rule:{rule.rule_id}", rule.entity, position, _main_field(rule), None, problem))
+                findings.append(Finding(f"rule:{rule.rule_id}", rule.entity, position, rule_field(rule), None, problem))
                 flagged.setdefault(rule.entity, set()).add(position)
     return findings
 
@@ -122,7 +122,8 @@ def fields_used(rule: Rule) -> set[str]:
     return {n for n in names if isinstance(n, str)}
 
 
-def _main_field(rule: Rule) -> str | None:
+def rule_field(rule: Rule) -> str | None:
+    """The field a broken rule is reported on (end_time for "end_time > start_time")."""
     p = rule.params
     return p.get("target") or p.get("field") or p.get("left") or p.get("end")
 

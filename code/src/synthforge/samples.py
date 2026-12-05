@@ -30,8 +30,9 @@ from .converters import ConversionResult, Hints, convert_text
 from .dataset import Dataset, read_rows
 from .engines import EngineResult, WriteOptions, write_formats
 from .generator import GenerationConfig, generate
-from .mutation import MutationResult, Reconciliation, mutate, reconcile
+from .mutation import MutationResult, Reconciliation
 from .output_check import compare_files
+from .pipeline import make
 from .profiles import load_profile
 from .validator import ValidationReport, validate
 
@@ -166,6 +167,7 @@ def run_generator_samples(files: SampleFiles) -> list[GeneratorCheck]:
 MUTATION_CONFIGS: tuple[str, ...] = (
     "03_sample_packs/P02_retail_orders_mixed_quality/input/generation_config.json",
     "03_sample_packs/P05_event_registration_boundary/input/generation_config.json",
+    "03_sample_packs/P04_appointments_api_negative/input/generation_config.json",
 )
 
 
@@ -197,9 +199,8 @@ def run_mutation_samples(files: SampleFiles) -> list[MutationCheck]:
         raw = json.loads(files.read_text(path))
         config = GenerationConfig.from_dict(raw)
         schema = CanonicalSchema.from_json(files.read_text(config.schema_path))
-        result = mutate(generate(schema, config), config, load_profile(raw))
-        report = validate(result.dataset)
-        checks.append(MutationCheck(path, result, report, reconcile(result.ledger, report.findings)))
+        made = make(schema, config, load_profile(raw))
+        checks.append(MutationCheck(path, made.mutation, made.final_validation, made.reconciliation))
     return checks
 
 

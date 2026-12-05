@@ -18,7 +18,7 @@ dataset: the rows, made once
 CSV · JSON · JSON Lines · XML · XLSX · Parquet · SQL INSERT
 ```
 
-Stages 1, 2, step 4 (dataset mode) and 3 are built. The engines can also write rows that already exist
+Stages 1, 2, step 4 (dataset and api mode) and 3 are built. The engines can also write rows that already exist
 as JSON files (the organisers' sample packs), which is how we test them.
 
 ## Layout
@@ -31,6 +31,7 @@ as JSON files (the organisers' sample packs), which is how we test them.
 | `synthforge/validator/` | Checks rows against the schema and the config, with the organisers' check names |
 | `synthforge/profiles.py` | The nine generation profiles (valid, mixed_quality, negative, boundary, ...) |
 | `synthforge/mutation/` | **Step 4.** Defects, anomalies and boundary values, the anomaly ledger, and its reconciliation |
+| `synthforge/api/` | **API mode.** The cases from the config's `api` block, and the request, response, batch and answer-sheet files |
 | `synthforge/pipeline.py` | One run: generate, validate (must be 0 findings), mutate, check again against the ledger, write |
 | `synthforge/dataset/` | The rows: `Dataset` (schema + rows per entity), how each type is held, readers for JSON data |
 | `synthforge/engines/` | **Stage 3.** One output engine per format family, all writing the same `Dataset` |
@@ -88,8 +89,38 @@ Every change is a line in `anomaly_ledger.csv` (the organisers' columns). The ch
 then validated against the schema and matched with the ledger: every bad entry must be found,
 at its row and with its check, and nothing else; otherwise the run stops. For P05 (fixed
 volume) the findings equal the organisers' expected results check for check; for P02 they
-differ only where the random row counts differ. Event-stream defects (pipeline mode) and
-nested API fields (api mode) are not done yet; such configs stop with a message saying so.
+differ only where the random row counts differ. A nested field is targeted by its dotted path
+(`vehicle.model_year`) and reported at that path. Event-stream defects (pipeline mode) are not
+done yet; such configs stop with a message saying so.
+
+## API mode (P04)
+
+A config with `"mode": "api"` describes one endpoint instead of tables. Its `api` block sets the cases:
+
+| Group | Rows | Case ids | Defect rules |
+| --- | --- | --- | --- |
+| Single requests | `valid_cases` + one per defect rule (by its `count`) | `API-001`, `API-002`, ... | every rule not named below |
+| Batch items | `batch.valid_items` + one per rule in `invalid_items_from` | `BATCH-01#0`, ... | `invalid_items_from` |
+| Response bodies | `response_contract_cases.valid` + one per rule in `invalid_from` | `RSP-001`, ... | `invalid_from` |
+
+The request and response entities are the endpoint's, from the schema's `api` block. The rows go
+through the same generator, validator and step 4 as in dataset mode; each rule only changes rows
+of its own group, one defect per case. Each response body echoes an extra valid request (its
+`customer_ref`, times, ...) and keeps its own key and status, like a real 201 answer.
+
+| File in `data/` | What it holds |
+| --- | --- |
+| `requests.jsonl` | One line per single request: `case_id`, `case_class`, method, path, headers, body |
+| `responses.jsonl` | The answer to each: 201 with the created body, or 422 with `errors` (`path`, `check`, `rule_id`, `message`) |
+| `batch_request.json`, `batch_response.json` | The batch call with every item, and its 207 answer with one result per item |
+| `response_contract_cases.jsonl` | 201 bodies to test a client against the response schema |
+| `expected_validation_outcomes.csv` | The answer sheet: expected status and `path:check` errors of every case, and the rules behind them |
+
+The answer sheet comes from the ledger (what was broken on purpose) and the responses from the
+validator (what a server enforcing the contract would answer). They must agree case by case,
+error path included, or the run stops. The ledger names each case by its id. For P04 the result
+equals the organisers' `expected_results.json` check for check: 28 requests and 4 response bodies,
+15 and 2 invalid, 17 findings.
 
 ## Stage 3: the output engines
 
