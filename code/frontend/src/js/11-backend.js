@@ -117,6 +117,50 @@ SF.buildSubmission = (w) => {
 };
 
 const slug = (s) => (SF.toSnake(s || 'synthforge') || 'synthforge').slice(0, 60);
+SF.projectSlug = slug;
+
+/* ---------- generation_config.json / profile.json downloads ----------
+   Step 5 builds both documents from the current wizard state. Step 6 serves
+   the copies stored when the job or run was started, so the files match what
+   was actually used; it rebuilds from state only when no copy was stored. */
+SF.snapshotConfigDocs = (doc) => SF.clone({ generation_config: doc.generation_config, profile: doc.profile });
+SF.usedConfigDocs = (src, runId) => {
+  const w = W();
+  if (src === 'backend') {
+    const s = (w.backendJob || {}).submitted; if (s) return { docs: s, rebuilt: false, project: w.project.name };
+    return { docs: { generation_config: SF.buildGenerationConfig(w), profile: SF.buildProfile(w) }, rebuilt: true, project: w.project.name };
+  }
+  const run = SF.state.runs.find((r) => r.id === runId);
+  if (run && run.submitted) return { docs: run.submitted, rebuilt: false, project: run.projectName };
+  if (run && w.runId === runId) return { docs: { generation_config: SF.buildGenerationConfig(w), profile: SF.buildProfile(w) }, rebuilt: true, project: w.project.name };
+  return null;
+};
+const CONFIG_DOCS = [
+  { key: 'generation_config', file: 'generation_config.json', label: 'Generation configuration', act: 'dlGenerationConfig', color: 'var(--amber-soft)' },
+  { key: 'profile', file: 'profile.json', label: 'Error profile', act: 'dlProfile', color: 'var(--coral-soft)' },
+];
+const dlConfigDoc = (key, el) => {
+  const d = CONFIG_DOCS.find((x) => x.key === key); let doc, project;
+  if (el && el.dataset.src) {
+    const used = SF.usedConfigDocs(el.dataset.src, el.dataset.id);
+    if (!used) { SF.toast('The configuration for this run is not available', 'error'); return; }
+    doc = used.docs[key]; project = used.project;
+  } else {
+    const w = W(); const v = SF.stepCheck(4);
+    if (!v.ok) { SF.toast(v.msg, 'error'); return; }
+    doc = key === 'profile' ? SF.buildProfile(w) : SF.buildGenerationConfig(w); project = w.project.name;
+  }
+  const name = `${slug(project)}_${d.file}`;
+  SF.download(name, JSON.stringify(doc, null, 2), 'application/json');
+  SF.toast(`${name} downloaded`);
+};
+/* Download rows for the results page (step 6). src is 'backend' or 'local'. */
+SF.configDocsHTML = (src, runId) => {
+  const used = SF.usedConfigDocs(src, runId); if (!used) return '';
+  return `<div class="mt"><h3 class="sub mb-s">Configuration used</h3>
+    ${CONFIG_DOCS.map((d) => `<div class="art"><span class="ft" style="background:${d.color}">JSON</span><div class="grow" style="min-width:0"><div class="small" style="font-weight:600">${d.label}</div><div class="tiny muted"><span class="mono">${esc(slug(used.project))}_${d.file}</span> · ${SF.bytes(JSON.stringify(used.docs[d.key], null, 2).length)}</div></div><button class="icon-btn sm" data-act="${d.act}" data-src="${src}" data-id="${SF.attr(runId || '')}" aria-label="Download ${d.file}">${I('download', 14)}</button></div>`).join('')}
+    <p class="tiny muted" style="margin:8px 0 0">${used.rebuilt ? 'No copy was stored with this result, so these files are rebuilt from the current wizard settings.' : 'Exactly the generation_config.json and profile.json that were used for this dataset.'}</p></div>`;
+};
 
 /* ---------- actions ---------- */
 const pollJob = async (jobId) => {
@@ -124,7 +168,7 @@ const pollJob = async (jobId) => {
   while (Date.now() - started < 60 * 60 * 1000) {
     let job;
     try { job = await SF.backend.status(jobId); } catch (e) { SF.backendModal('error', { message: `Lost contact while checking job ${jobId}: ${e.message}`, jobId }); return; }
-    w.backendJob = { ...job, job_id: job.job_id || jobId };
+    w.backendJob = { ...job, job_id: job.job_id || jobId, submitted: (w.backendJob || {}).submitted };
     if (job.status === 'completed') { SF.state.ui.modal = null; w.runId = null; w.step = 6; w.maxStep = 6; SF.touch(); SF.render(); window.scrollTo({ top: 0 }); SF.toast('Dataset ready'); return; }
     if (job.status === 'failed') { SF.backendModal('error', { message: job.error || 'The backend reported that the job failed.', jobId }); return; }
     const el = document.querySelector('[data-region="jobprog"]'); if (el) el.innerHTML = SF.jobProgressHTML();
@@ -160,10 +204,11 @@ Object.assign(SF.act, {
     catch (e) { SF.backendModal('error', { kind: e.kind, message: e.message, details: e.details }); return; }
     const jobId = res.job_id;
     if (!jobId) { SF.backendModal('error', { message: 'The backend accepted the request but returned no job_id.' }); return; }
-    w.backendJob = { job_id: jobId, status: res.status || 'queued', progress: 0, submitted_at: payload.submitted_at };
+    const submitted = SF.snapshotConfigDocs(payload);
+    w.backendJob = { job_id: jobId, status: res.status || 'queued', progress: 0, submitted_at: payload.submitted_at, submitted };
     SF.api.logActivity('generation', `Submitted generation job ${jobId}`, w.project.name);
     SF.touch();
-    if (res.status === 'completed') { w.backendJob = res; w.step = 6; w.maxStep = 6; SF.state.ui.modal = null; SF.render(); return; }
+    if (res.status === 'completed') { w.backendJob = { ...res, job_id: jobId, submitted }; w.step = 6; w.maxStep = 6; SF.state.ui.modal = null; SF.render(); return; }
     SF.backendModal('running');
     pollJob(jobId);
   },
@@ -177,6 +222,8 @@ Object.assign(SF.act, {
     SF.download(`${slug(w.project.name)}_generation_config.zip`, zip);
     SF.toast('generation_config.json and profile.json downloaded as a zip');
   },
+  dlGenerationConfig: (el) => dlConfigDoc('generation_config', el),
+  dlProfile: (el) => dlConfigDoc('profile', el),
   downloadPayload: () => { const w = W(); SF.download(`${slug(w.project.name)}_generation_request.json`, JSON.stringify(SF.buildSubmission(w), null, 2), 'application/json'); },
   dlBackendArtifact: (el) => { const a = ((W().backendJob || {}).artifacts || [])[+el.dataset.i]; if (a) SF.backend.download(a.url || SF.backend.url('artifact', { job_id: W().backendJob.job_id, artifact_id: a.artifact_id }), a.name || a.artifact_id); },
   dlBackendBundle: () => { const j = W().backendJob; SF.backend.download(j.bundle_url || SF.backend.url('bundle', { job_id: j.job_id }), `${j.job_id}_bundle.zip`); },
@@ -198,6 +245,7 @@ SF.backendResultsView = (job) => {
     ${rep ? `<section class="section"><h3 class="sec mb">Quality report</h3>${SF.reportHTML({ generated_by: rep.generated_by || 'Validated by the backend.', rows_checked: rep.rows_checked || 0, created_at: rep.created_at || new Date().toISOString(), sections: rep.sections })}</section>` : ''}
     <section class="section"><div class="row between mb"><h3 class="sec">Downloads</h3>${arts.length ? `<button class="btn primary" data-act="dlBackendBundle">${I('download', 15)} Download complete bundle</button>` : ''}</div>
       ${arts.length ? arts.map((a, i) => `<div class="art"><span class="ft" style="background:var(--lav)">${esc((a.type || '').toUpperCase().slice(0, 5))}</span><div class="grow"><div class="small" style="font-weight:600">${esc(a.label || a.name)}</div><div class="tiny muted mono">${esc(a.name || '')}${a.size_bytes != null ? ' · ' + SF.bytes(a.size_bytes) : ''}</div></div><button class="icon-btn sm" data-act="dlBackendArtifact" data-i="${i}" aria-label="Download ${SF.attr(a.name || '')}">${I('download', 14)}</button></div>`).join('') : '<p class="small muted">The backend listed no artifacts for this job.</p>'}
+      ${SF.configDocsHTML('backend')}
     </section>
   </div>`;
 };
