@@ -155,53 +155,54 @@ PACKS = {"P01": "P01_retail_orders_valid", "P02": "P02_retail_orders_mixed_quali
          "P04": "P04_appointments_api_negative", "P05": "P05_event_registration_boundary"}
 
 
-def _pack_files(samples, pack):
+def _upload(samples, pack, extra_schemas=(), schema_name=None):
     config = samples.read_bytes(f"03_sample_packs/{pack}/input/generation_config.json")
-    schema_path = json.loads(config)["schema"]["path"]
-    return [("files", ("generation_config.json", config, "application/json")),
-            ("files", (schema_path.rsplit("/", 1)[-1], samples.read_bytes(schema_path), "application/octet-stream"))]
+    path = json.loads(config)["schema"]["path"]
+    files = [("config", ("generation_config.json", config, "application/json")),
+             ("schemas", (schema_name or path.rsplit("/", 1)[-1], samples.read_bytes(path), "application/octet-stream"))]
+    files += [("schemas", (name, data, "application/octet-stream")) for name, data in extra_schemas]
+    return files
 
 
 @pytest.mark.parametrize("pack", PACKS)
-def test_upload_a_pack_and_download_the_zip(client, samples, pack):
-    r = client.post("/api/v1/runs", files=_pack_files(samples, PACKS[pack]))
+def test_upload_config_and_schema_and_download_the_zip(client, samples, pack):
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS[pack]))
     assert r.status_code == 200, r.text
     run = r.json()
     assert run["status"] == "PASS", run
     assert any("nothing else" in s for s in run["steps"])
-    z = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content))
-    names = z.namelist()
-    assert "output/anomaly_ledger.csv" in names and "output/quality_report.json" in names and "output/manifest.json" in names
-    assert "input/generation_config.json" in names
+    names = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content)).namelist()
+    assert {"output/anomaly_ledger.csv", "output/quality_report.json", "output/manifest.json",
+            "input/generation_config.json"} <= set(names)
 
 
-def test_upload_one_zip_with_a_sql_schema(client, samples):
-    raw = json.loads(samples.read_text(f"03_sample_packs/{PACKS['P02']}/input/generation_config.json"))
-    raw["schema"]["path"] = "retail_orders.sql"                  # the same schema, as SQL DDL this time
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("pack/generation_config.json", json.dumps(raw))
-        z.writestr("pack/retail_orders.sql", samples.read_text(RETAIL_SQL))
-    r = client.post("/api/v1/runs", files=[("files", ("pack.zip", buf.getvalue(), "application/zip"))], data={"formats": "csv"})
+def test_several_schemas_the_one_the_config_names_is_used(client, samples):
+    sql = ("retail_orders.sql", samples.read_bytes(RETAIL_SQL))
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P02"], extra_schemas=[sql]), data={"formats": "csv"})
     assert r.status_code == 200, r.text
-    assert "read as sql_ddl" in r.json()["steps"][0]
-    assert all(f["path"].startswith(("data/csv/", "anomaly", "quality", "manifest")) for f in r.json()["files"])
+    run = r.json()
+    assert run["steps"][0].startswith("schema retail_orders.canonical.json read as canonical_json")
+    assert "also uploaded: retail_orders.sql" in run["steps"][0]
+    assert not any("retail_orders.sql" in n for n in run["notes"])       # the config names it (also_available_as)
+    assert all(f["path"].startswith(("data/csv/", "anomaly", "quality", "manifest")) for f in run["files"])
+
+
+def test_one_schema_with_another_name_is_still_used(client, samples):
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P05"], schema_name="my_schema.json"))
+    assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
 
 
 def test_upload_problems_are_explained(client, samples):
-    config = samples.read_bytes(f"03_sample_packs/{PACKS['P02']}/input/generation_config.json")
-    raw = json.loads(config)
-    raw["schema"]["path"] = "01_schemas/nowhere/unknown.sql"
-    r = client.post("/api/v1/runs", files=[("files", ("generation_config.json", json.dumps(raw).encode(), "application/json"))])
-    assert r.status_code == 422 and "unknown.sql" in r.json()["message"]
-    r = client.post("/api/v1/runs", files=[("files", ("notes.txt", b"hello", "text/plain"))])
+    files = _upload(samples, PACKS["P02"])
+    r = client.post("/api/v1/runs", files=files[:1])                                  # no schema
+    assert r.status_code == 422 and "schema" in r.json()["message"]
+    r = client.post("/api/v1/runs", files=files[1:])                                  # no config
     assert r.status_code == 422 and "generation config" in r.json()["message"]
-    assert client.get("/").status_code == 200 and "Upload" in client.get("/").text
-
-
-@pytest.mark.parametrize("pack", PACKS)
-def test_the_config_alone_is_enough_for_a_sample_pack(client, samples, pack):
-    config = samples.read_bytes(f"03_sample_packs/{PACKS[pack]}/input/generation_config.json")
-    r = client.post("/api/v1/runs", files=[("files", ("generation_config.json", config, "application/json"))])
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "PASS" and any("no schema uploaded" in n for n in r.json()["notes"])
+    r = client.post("/api/v1/runs", files=[("config", files[1][1]), ("schemas", files[1][1])])    # schema as config
+    assert r.status_code == 422 and "does not look like a generation config" in r.json()["message"]
+    two = files + [("schemas", ("other.sql", samples.read_bytes(RETAIL_SQL), "text/plain"))]
+    two[1] = ("schemas", ("renamed.json",) + files[1][1][1:])                          # none has the configured name
+    r = client.post("/api/v1/runs", files=two)
+    assert r.status_code == 422 and "schema.path names retail_orders.canonical.json" in r.json()["message"]
+    page = client.get("/").text
+    assert "1. Generation config" in page and "2. Schema files" in page

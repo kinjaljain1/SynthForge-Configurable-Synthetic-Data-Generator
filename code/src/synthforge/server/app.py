@@ -1,8 +1,8 @@
 """The web backend.
 
 Upload and generate (the main page, /):
-    POST /api/v1/runs                     upload generation_config.json + the schema file (+ a profile,
-                                          or one .zip of them): runs the pipeline, returns the summary
+    POST /api/v1/runs                     multipart: config (generation_config.json), schemas (one or more),
+                                          profile (optional): runs the pipeline, returns the summary
     GET  /api/v1/runs/{run_id}/download   everything written, as one zip
     GET  /                                the upload page
 
@@ -109,11 +109,19 @@ def create_app(store: JobStore | None = None, frontend: Path | None = None, wait
         return FileResponse(job.bundle, filename=f"{job_id}_bundle.zip")
 
     @app.post("/api/v1/runs")
-    def upload_and_generate(files: list[UploadFile] = File(...), formats: str = Form("")):
-        uploaded = [UploadedFile(f.filename or "upload", f.file.read()) for f in files]
+    def upload_and_generate(config: UploadFile | None = File(None), schemas: list[UploadFile] | None = File(None),
+                            profile: UploadFile | None = File(None), formats: str = Form("")):
+        read = lambda f: UploadedFile(Path(f.filename or "upload").name, f.file.read())
         chosen = [x.strip() for x in formats.split(",") if x.strip()] or None
+        schemas = [f for f in schemas or [] if f.filename]
+        if config is None or not config.filename:
+            return problem(422, "upload the generation config (generation_config.json)")
+        if not schemas:
+            return problem(422, "upload at least one schema file")
         try:
-            outcome = generate_from_upload(uploaded, finished.root, chosen)
+            outcome = generate_from_upload(read(config), [read(f) for f in schemas],
+                                           read(profile) if profile is not None and profile.filename else None,
+                                           finished.root, chosen)
         except UploadError as exc:
             return problem(422, str(exc))
         except (ValueError, KeyError, OSError) as exc:          # config or schema problems: say which
