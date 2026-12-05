@@ -140,7 +140,9 @@ class Builder:
     def _field_value(self, entity, field: FieldSpec, row, index, seen, unique: bool = False) -> Any:
         if not (unique or field.unique):
             return self.values.value(entity.name, field, row, index)
-        used = (seen or {}).setdefault(field.name, set()) if seen is not None else self._key_seen(entity, field)
+        # seen starts empty for each entity: test it against None, not for truthiness, or an empty dict would be
+        # swapped for a throwaway one and earlier values of the field would never be remembered
+        used = seen.setdefault(field.name, set()) if seen is not None else self._key_seen(entity, field)
         for _ in range(UNIQUE_ATTEMPTS):
             value = self.values.value(entity.name, field, row, index, allow_null=not unique)
             if value is None or value not in used:

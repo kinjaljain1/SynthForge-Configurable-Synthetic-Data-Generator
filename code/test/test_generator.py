@@ -73,6 +73,24 @@ def test_too_few_unique_values_is_a_clear_error():
         generate(SMALL, GenerationConfig.from_dict({"volume": {"codes": 3}}))
 
 
+def test_unique_text_fields_that_are_not_keys_never_repeat():
+    # A short unique text column on a child table (fictional): random words cut to 12 characters
+    # collide often, so this only passes when earlier values of the field are remembered.
+    schema = CanonicalSchema.from_dict({"schema_id": "cards", "entities": [
+        {"name": "members", "primary_key": ["member_id"], "fields": [{"name": "member_id", "type": "integer", "required": True}]},
+        {"name": "cards", "primary_key": ["card_id"], "fields": [
+            {"name": "card_id", "type": "integer", "required": True},
+            {"name": "member_id", "type": "integer", "required": True},
+            {"name": "card_number", "type": "string", "required": True, "unique": True, "max_length": 12}]}],
+        "relationships": [{"relationship_id": "REL1", "parent": "members", "parent_key": ["member_id"],
+                           "child": "cards", "child_key": ["member_id"]}]})
+    for seed in (1, 20261206):
+        rows = generate(schema, GenerationConfig.from_dict({"seed": seed, "volume": {
+            "members": 400, "cards": {"relationship": "REL1", "per_parent": 1}}})).rows("cards")
+        numbers = [r["card_number"] for r in list(rows)]
+        assert len(numbers) == 400 and len(set(numbers)) == 400
+
+
 def test_config_mistakes_are_named():
     with pytest.raises(ConfigError, match="nope"):
         generate(SMALL, GenerationConfig.from_dict({"volume": {"nope": 3}}))
