@@ -25,6 +25,11 @@ SF.plannedFiles = (w, p) => {
   if (w.config.formats.includes('csv')) files.push([w.schema.entities.length > 1 ? 'dataset_csv.zip' : SF.topoOrder(w.schema)[0] + '.csv', total, jsonBytes * 0.62]);
   if (w.config.formats.includes('json')) files.push(['dataset.json', total, jsonBytes]);
   if (w.config.formats.includes('jsonl')) files.push(['dataset.jsonl', total, jsonBytes * 1.08]);
+  // Rough sizes relative to JSON, for the formats only the backend writes
+  if (w.config.formats.includes('xml')) files.push(['dataset.xml', total, jsonBytes * 1.6]);
+  if (w.config.formats.includes('xlsx')) files.push(['dataset.xlsx', total, jsonBytes * 0.5]);
+  if (w.config.formats.includes('parquet')) files.push(['dataset.parquet', total, jsonBytes * 0.3]);
+  if (w.config.formats.includes('sql_insert')) files.push(['dataset.sql', total, jsonBytes * 1.2]);
   files.push(['canonical_schema.json', null, JSON.stringify(w.schema).length * 0.8], ['anomaly_ledger.csv', ledgerRows, ledgerRows * 150], ['quality_report.json', null, 4000], ['generation_manifest.json', null, 1500], ['generation_config.json', null, JSON.stringify([w.config, w.scenario]).length]);
   return files;
 };
@@ -52,6 +57,7 @@ SF.step5 = () => {
       ${kv('Project', esc(w.project.name))}
       ${kv('Schema', `${esc(w.schema.name || '')} <span class="muted">· ${st.entities} entities · ${st.fields} fields · ${st.relationships} relationships · ${w.schema.rules.length} rules</span>`)}
       ${kv('Records', `${SF.fmt(total)} <span class="muted">· ${SF.topoOrder(w.schema).map((en) => `${esc(en)} ${SF.fmt(vols[en])}`).join(' · ')}</span>`)}
+      ${kv('Output formats', `${esc(SF.sentFormats(w).map((k) => (SF.OUTPUTS.find(([x]) => x === k) || [k, k])[1]).join(', '))}${SF.wizardBlockers(w).length ? ` <span class="muted">· ${esc(SF.typedOutputNote(SF.wizardBlockers(w)))}</span>` : ''}`)}
       ${kv('Testing profile', `${esc(prof.name)} <span class="muted">· ${active.length} defect rule${active.length === 1 ? '' : 's'} · pack ${SF.packId(w.config, sc)}</span>`)}
       ${kv('Quality mix', `${SF.round(m.valid, 1)}% valid · ${SF.round(m.invalid, 1)}% invalid · ${SF.round(m.anomalous, 1)}% anomalous`)}
       ${kv('Seed, locale, dates', `<span class="mono">${w.config.seed}</span> · ${esc(w.config.locale)} · ${esc(w.config.startDate)} → ${esc(w.config.endDate)}`)}

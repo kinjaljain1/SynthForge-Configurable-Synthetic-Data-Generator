@@ -60,7 +60,7 @@ SF.buildGenerationConfig = (w) => {
     locale: c.locale,
     date_range: { start: c.startDate, end: c.endDate },
     seasonality: c.seasonality || 'none',
-    output_formats: c.formats.slice(),
+    output_formats: SF.sentFormats(w),
     total_records: Object.values(vols).reduce((a, b) => a + b, 0),
     entities: SF.topoOrder(w.schema).map((en) => {
       const v = c.volumes[en] || { mode: 'fixed', count: vols[en] };

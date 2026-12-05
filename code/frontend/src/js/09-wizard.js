@@ -18,6 +18,12 @@ SF.initConfigForSchema = (w) => {
   Object.keys(w.config.distributions || {}).forEach((k) => { if (!keys.has(k)) delete w.config.distributions[k]; });
   w.config.distributions = w.config.distributions || {};
 };
+SF.wizardBlockers = (w = W()) => SF.typedOutputBlockers(((w.scenario && w.scenario.defects) || [])
+  .filter((d) => d.enabled !== false && (d.type === 'malformed_date' || d.type === 'invalid_type'))
+  .map((d) => ({ label: `${d.entity}.${d.field} (${d.type === 'malformed_date' ? 'malformed dates' : 'invalid types'})`,
+    defect: d.type.toUpperCase(), type: (SF.findField(SF.findEntity(w.schema, d.entity), d.field) || {}).type || null })));
+/* The formats the request will carry: the ticked ones the planned defects allow. */
+SF.sentFormats = (w = W()) => { const ok = SF.allowedOutputs(SF.wizardBlockers(w)); return w.config.formats.filter((k) => ok.includes(k)); };
 SF.makeDefect = (w, type, entName, fieldName) => {
   const def = SF.defectDef(type); const ents = SF.defectEntities(type, w.schema);
   const ent = ents.find((e) => e.name === entName) || ents[0];
@@ -135,7 +141,7 @@ SF.stepCheck = (s) => {
   if (w.source === 'files') return s === 1 || s === 5 ? SF.bundleCheck() : { ok: true };
   if (s === 1) { if (!w.schema) return { ok: false, msg: 'Import a schema, start from a sample, or create one manually to continue.' }; if (!w.project.name.trim()) return { ok: false, msg: 'Give the project a name to continue.' }; }
   if (s === 2) { const errs = SF.validateSchema(w.schema).filter((i) => i.level === 'error'); if (errs.length) return { ok: false, msg: errs[0].msg }; }
-  if (s === 3) { const v = SF.resolveVolumes(w.schema, w.config); const tot = Object.values(v).reduce((a, b) => a + b, 0); if (!tot) return { ok: false, msg: 'Set at least one entity volume above zero.' }; if (tot > 500000) return { ok: false, msg: 'Browser generation is limited to 500,000 records per run.' }; if (w.config.startDate > w.config.endDate) return { ok: false, msg: 'Start date must be before end date.' }; if (!w.config.formats.length) return { ok: false, msg: 'Choose at least one output format.' }; }
+  if (s === 3) { const v = SF.resolveVolumes(w.schema, w.config); const tot = Object.values(v).reduce((a, b) => a + b, 0); if (!tot) return { ok: false, msg: 'Set at least one entity volume above zero.' }; if (tot > 500000) return { ok: false, msg: 'Browser generation is limited to 500,000 records per run.' }; if (w.config.startDate > w.config.endDate) return { ok: false, msg: 'Start date must be before end date.' }; if (!SF.sentFormats(w).length) return { ok: false, msg: 'Choose at least one output format.' }; }
   if (s === 4) { const f = SF.feasibility(w); if (f.errors) return { ok: false, msg: `${f.errors} feasibility error(s) to resolve first.` }; }
   return { ok: true };
 };
@@ -688,7 +694,7 @@ SF.step3 = () => {
           <div class="field"><label for="cfg-loc">Locale</label><select id="cfg-loc" class="select" data-bind="wizard.config.locale">${SF.h.opts(SF.LOCALES, c.locale)}</select></div>
           <div class="field"><label for="cfg-start">Start date</label><input id="cfg-start" class="input" type="date" data-bind="wizard.config.startDate" value="${c.startDate}"></div>
           <div class="field"><label for="cfg-end">End date</label><input id="cfg-end" class="input" type="date" data-bind="wizard.config.endDate" value="${c.endDate}"></div>
-          <div class="field"><label>Output formats</label><div class="row wrap" style="min-height:38px">${SF.OUTPUTS.map(([k, l]) => `<label class="check"><input type="checkbox" ${c.formats.includes(k) ? 'checked' : ''} data-change="toggleFormat" data-val="${k}"> ${l}</label>`).join('')}</div></div>
+          <div class="field" style="grid-column:1/-1"><label>Output formats</label>${SF.formatChecks(c.formats, 'toggleFormat', 'toggleAllFormats', SF.allowedOutputs(SF.wizardBlockers(w)))}<p class="tiny muted mt-s">${esc(SF.typedOutputNote(SF.wizardBlockers(w)))}</p></div>
         </div>
         ${c.startDate > c.endDate ? `<div class="callout err mt">${I('alert', 16)}<div>Start date must be on or before the end date.</div></div>` : ''}
         <details class="collapse mt" ${c.advanced ? 'open' : ''}><summary data-act="toggleAdvanced">${I('chevR', 14, 'class="chev"')} Advanced parameters</summary><div class="cbody"><div class="form-grid">
@@ -757,7 +763,8 @@ Object.assign(SF.act, {
     if (w.scenario.autoAllocate !== false) SF.autoAllocate(w); SF.touch(); SF.render();
   },
   randomSeed: () => { W().config.seed = Math.floor(Math.random() * 1e8); SF.touch(); SF.render(); },
-  toggleFormat: (el) => { const c = W().config; const k = el.dataset.val; if (el.checked && !c.formats.includes(k)) c.formats.push(k); if (!el.checked) c.formats = c.formats.filter((x) => x !== k); SF.touch(); SF.render(); },
+  toggleFormat: (el) => { const c = W().config; c.formats = SF.toggleFormatList(c.formats, el.dataset.val, el.checked); SF.touch(); SF.render(); },
+  toggleAllFormats: (el) => { W().config.formats = el.checked ? SF.allowedOutputs(SF.wizardBlockers()) : []; SF.touch(); SF.render(); },
   toggleAdvanced: (el, e) => { e.preventDefault(); W().config.advanced = !W().config.advanced; SF.render(); },
   volMode: (el) => { const w = W(); const v = w.config.volumes[el.dataset.ent] || (w.config.volumes[el.dataset.ent] = { mode: 'fixed', count: 1000 }); const vols = SF.resolveVolumes(w.schema, w.config); v.mode = el.dataset.val; if (v.mode === 'ratio') { const pr = SF.parentRel(w.schema, el.dataset.ent); v.parent = v.parent || (pr && pr.parent); v.ratio = v.ratio || SF.round((vols[el.dataset.ent] || 1) / (vols[v.parent] || 1), 2) || 1; } else v.count = vols[el.dataset.ent] || 1000; SF.touch(); SF.render(); },
   selDist: (el) => { SF.state.ui.distSel = el.dataset.val; SF.render(); },

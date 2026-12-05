@@ -211,7 +211,30 @@ SF.distOptions = (f, isFk) => {
   return ['auto', 'pattern', 'constant', 'weighted'];
 };
 SF.LOCALES = [['en-US', 'English (United States)'], ['en-IN', 'English (India)'], ['en-GB', 'English (United Kingdom)'], ['de-DE', 'Deutsch (Deutschland)']];
-SF.OUTPUTS = [['csv', 'CSV'], ['json', 'JSON'], ['jsonl', 'JSONL']];
+// Every data format the backend writes (python -m synthforge formats); the keys are what it reads.
+SF.OUTPUTS = [['csv', 'CSV'], ['json', 'JSON'], ['jsonl', 'JSON Lines'], ['xml', 'XML'], ['xlsx', 'Excel (XLSX)'],
+  ['parquet', 'Parquet'], ['sql_insert', 'SQL INSERT']];
+SF.OUTPUT_KEYS = SF.OUTPUTS.map(([k]) => k);
+/* A multi-select of output formats with a "Select all" box. selected: the ticked keys. act / allAct: the
+   data-change actions for one box and for Select all. allowed: the keys that may be ticked (default all). */
+SF.formatChecks = (selected, act, allAct, allowed = SF.OUTPUT_KEYS) => {
+  const on = allowed.filter((k) => selected.includes(k));
+  const all = on.length === allowed.length;
+  return `<div class="row wrap" style="min-height:38px" role="group" aria-label="Output formats">
+    <label class="check"><input type="checkbox" ${all ? 'checked' : ''} data-change="${allAct}"> <b>Select all</b></label>
+    ${SF.OUTPUTS.map(([k, l]) => { const ok = allowed.includes(k); return `<label class="check${ok ? '' : ' muted'}"><input type="checkbox" ${ok && selected.includes(k) ? 'checked' : ''} ${ok ? '' : 'disabled'} data-change="${act}" data-val="${k}"> ${l}</label>`; }).join('')}
+  </div>`;
+};
+/* Parquet and SQL INSERT have typed columns: the backend cannot write a malformed date, or text in a number, date
+   or boolean column, and skips them. items: the planned defects as { label, defect: 'MALFORMED_DATE' | 'INVALID_TYPE'
+   | ..., type: the target field's type, or null when unknown }. Returns the labels of those that block them. */
+SF.TYPED_OUTPUTS = ['parquet', 'sql_insert'];
+SF.typedOutputBlockers = (items) => items.filter((d) => d.defect === 'MALFORMED_DATE'
+  || (d.defect === 'INVALID_TYPE' && !['string', 'text', 'email', 'url', 'uuid', 'enum', 'category'].includes(d.type))).map((d) => d.label);
+SF.allowedOutputs = (blockers) => (blockers.length ? SF.OUTPUT_KEYS.filter((k) => !SF.TYPED_OUTPUTS.includes(k)) : SF.OUTPUT_KEYS);
+SF.typedOutputNote = (blockers) => (blockers.length ? `Parquet and SQL INSERT are off: invalid values are planned for ${blockers.slice(0, 3).join(', ')}${blockers.length > 3 ? ` and ${blockers.length - 3} more` : ''}, which their typed columns cannot hold.` : '');
+/* The new list of formats after one box changes, kept in SF.OUTPUTS order. */
+SF.toggleFormatList = (list, key, on) => SF.OUTPUT_KEYS.filter((k) => (k === key ? on : list.includes(k)));
 
 /* ---------- defect catalogue ---------- */
 const numF = (f) => SF.isNum(f.type) && !f.pk;

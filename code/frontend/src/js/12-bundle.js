@@ -28,7 +28,30 @@ const DEFECT_IDS = ['NULL_VALUE', 'BLANK_VALUE', 'MISSING_FIELD', 'INVALID_TYPE'
 // Mirrors CONFIG_KEYS in code/src/synthforge/server/uploads.py (read_config).
 const CONFIG_KEYS = ['seed', 'volume', 'defects', 'quality_mix', 'distributions', 'boundary_cases', 'outputs', 'mode',
   'config_id', 'config_version', 'date_range', 'schema', 'pipeline', 'api'];
-const FORMAT_CHOICES = [['', 'As in the configuration'], ['all', 'All formats'], ['csv,json', 'CSV and JSON'], ['csv', 'CSV only']];
+// The formats sent with the upload: b.formats is a comma-separated list; '' means the config's own outputs.formats.
+// Older saved states may hold 'all'.
+const bundleFormats = (b) => (b.formats === 'all' ? [...SF.OUTPUT_KEYS] : String(b.formats || '').split(',').filter((k) => SF.OUTPUT_KEYS.includes(k)));
+// Pipeline mode writes JSON Lines batches only (the backend refuses other formats there).
+const KIND_FORMAT = { 'SQL DDL': 'sql', OpenAPI: 'openapi', 'Canonical JSON': 'canonical', 'JSON Schema': 'json_schema' };
+// entity.field -> type, from the uploaded schemas the browser parsers can read (null: none could be read)
+const fieldTypes = (b) => {
+  const types = {}; let read = false;
+  b.schemas.forEach((r) => { const format = KIND_FORMAT[r.kind]; if (!format || r.text == null) return;
+    try { SF.importSchema({ format, text: r.text, name: r.name }).schema.entities.forEach((e) => e.fields.forEach((f) => { types[`${e.name}.${f.name}`] = f.type; })); read = true; } catch (e) { /* the backend reports it */ } });
+  return read ? types : null;
+};
+const bundleBlockers = (b) => {
+  const c = b.config && b.config.data; if (!c) return [];
+  const p = b.profile && b.profile.data;
+  const mix = (p && p.quality_mix) || {};
+  const defects = Array.isArray(c.defects) && c.defects.length ? c.defects
+    : (p && Number(mix.bad_pct) > 0 && Array.isArray(p.suggested_defects) ? p.suggested_defects : []);
+  const types = fieldTypes(b);
+  return SF.typedOutputBlockers(defects.filter((d) => isObj(d)).map((d) => { const t = isObj(d.target) ? d.target : {};
+    const key = t.entity && t.field ? `${t.entity}.${t.field}` : null;
+    return { label: `${key || 'any field'} (${d.defect_id})`, defect: d.defect_id, type: types && key ? types[key] || null : null }; }));
+};
+const allowedFormats = (c, b) => (c && c.mode === 'pipeline' ? ['jsonl'] : b ? SF.allowedOutputs(bundleBlockers(b)) : SF.OUTPUT_KEYS);
 
 SF.bundleState = (w = W()) => {
   if (!w.bundle) w.bundle = { schemas: [], config: null, profile: null, formats: '', result: null, error: null };
@@ -161,7 +184,9 @@ const sendFormData = (b) => {
   fd.append('config', blob(b.config, 'application/json'), b.config.name);
   b.schemas.forEach((r) => fd.append('schemas', blob(r, 'text/plain'), r.name));
   if (b.profile) fd.append('profile', blob(b.profile, 'application/json'), b.profile.name);
-  fd.append('formats', b.formats || '');
+  // Only formats the config's mode can write; none ticked sends '' (the config's own outputs.formats)
+  const allowed = allowedFormats(b.config && b.config.data, b);
+  fd.append('formats', bundleFormats(b).filter((k) => allowed.includes(k)).join(','));
   return fd;
 };
 SF.bundleStep5HTML = () => {
@@ -187,7 +212,10 @@ SF.bundleStep5HTML = () => {
     ${p ? `<section class="section"><h3 class="sec mb">Error profile</h3><div class="kv-grid">
       ${kv('Profile', esc(p.profile_id))}${kv('Quality mix', esc(PCT_KEYS.filter((k) => k in p.quality_mix).map((k) => `${k} ${p.quality_mix[k]}`).join(' · ')))}${kv('Suggested defects', (p.suggested_defects || []).length)}
     </div></section>` : ''}
-    <section class="section"><div class="field"><label for="b-formats">Output formats</label><select id="b-formats" class="select" data-bind="wizard.bundle.formats">${SF.h.opts(FORMAT_CHOICES, b.formats || '')}</select></div></section>
+    <section class="section"><div class="field"><label>Output formats</label>${SF.formatChecks(bundleFormats(b), 'bundleFormat', 'bundleAllFormats', allowedFormats(c, b))}
+      <p class="tiny muted mt-s">${c && c.mode === 'api' ? 'API mode writes its own request, response and contract files; these formats are not used.'
+        : c && c.mode === 'pipeline' ? 'Pipeline mode writes JSON Lines batches only.' : esc(SF.typedOutputNote(bundleBlockers(b)))}
+        ${bundleFormats(b).length ? '' : `None ticked: the formats in the configuration are used${c && c.outputs && Array.isArray(c.outputs.formats) && c.outputs.formats.length ? ` (${esc(c.outputs.formats.join(', '))})` : ''}.`}</p></div></section>
     <section class="section"><div class="actions-2">
       <div><button class="btn primary lg" style="width:100%" data-act="submitBundle" ${v.ok ? '' : 'disabled'}>${I('zap', 18)} Generate Synthetic Dataset</button><p class="tiny muted">Sends the config, ${b.schemas.length} schema file(s)${b.profile ? ' and the profile' : ''} together to <span class="mono">POST ${esc(SF.backend.base())}/runs</span>.</p></div>
       <div><button class="btn lg" style="width:100%" data-act="bundleDlZip" ${b.config ? '' : 'disabled'}>${I('download', 18)} Download configuration + profile (.zip)</button><p class="tiny muted">The files you uploaded. Nothing is sent to the backend.</p>
@@ -218,6 +246,8 @@ SF.bundleStep6HTML = () => {
 
 /* ---------- actions ---------- */
 Object.assign(SF.act, {
+  bundleFormat: (el) => { const b = SF.bundleState(); b.formats = SF.toggleFormatList(bundleFormats(b), el.dataset.val, el.checked).join(','); SF.touch(); SF.render(); },
+  bundleAllFormats: (el) => { const b = SF.bundleState(); b.formats = el.checked ? allowedFormats(b.config && b.config.data, b).join(',') : ''; SF.touch(); SF.render(); },
   bundlePick: (el) => { [...(el.files || [])].forEach((f) => readInto(el.dataset.slot, f)); el.value = ''; },
   bundleRemove: (el) => { const b = SF.bundleState(); const s = el.dataset.slot; if (s === 'schemas') b.schemas.splice(+el.dataset.i, 1); else b[s] = null; b.result = null; b.error = null; SF.bundleCheckAll(); SF.touch(); SF.render(); },
   bundleDl: (el) => { const r = SF.bundleState()[el.dataset.slot]; if (r) SF.download(r.name, r.text, 'application/json'); },
