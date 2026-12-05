@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400" role="img" aria-labelledby="title">
+  <title id="title">SynthForge workflow</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#506271"/>
+    </marker>
+  </defs>
+  <g fill="none" stroke="#506271" stroke-width="1.5" marker-end="url(#arrow)">
+    <path d="M160 48V63"/>
+    <path d="M160 105V120"/>
+    <path d="M160 162V177"/>
+    <path d="M160 219V234"/>
+    <path d="M160 276V291"/>
+    <path d="M160 333V348"/>
+  </g>
+  <g fill="#f5f8fa" stroke="#778b99">
+    <rect x="20" y="7" width="280" height="41" rx="13" fill="#e8f0fa" stroke="#809bb7"/>
+    <rect x="20" y="64" width="280" height="41" rx="4"/>
+    <rect x="20" y="121" width="280" height="41" rx="4"/>
+    <rect x="20" y="178" width="280" height="41" rx="4"/>
+    <rect x="20" y="235" width="280" height="41" rx="4"/>
+    <rect x="20" y="292" width="280" height="41" rx="4"/>
+    <rect x="20" y="349" width="280" height="41" rx="13" fill="#e3f2eb" stroke="#659483"/>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif" text-anchor="middle">
+    <g fill="#203341" font-size="14" font-weight="700">
+      <text x="160" y="24">Browser wizard</text>
+      <text x="160" y="81">FastAPI + schema service</text>
+      <text x="160" y="138">Rules engine + seeded generator</text>
+      <text x="160" y="195">Anomaly injector</text>
+      <text x="160" y="252">Validator</text>
+      <text x="160" y="309">Format writers + reporting</text>
+      <text x="160" y="366">Local artifact store</text>
+    </g>
+    <g fill="#425966" font-size="11">
+      <text x="160" y="40">Schema, run settings and preview</text>
+      <text x="160" y="97">Submit job and normalize schema</text>
+      <text x="160" y="154">Create a valid baseline</text>
+      <text x="160" y="211">Inject defects and record them</text>
+      <text x="160" y="268">Check findings against the ledger</text>
+      <text x="160" y="325">Write data, ledger, manifest and report</text>
+      <text x="160" y="382">File and ZIP downloads</text>
+    </g>
+  </g>
+</svg>

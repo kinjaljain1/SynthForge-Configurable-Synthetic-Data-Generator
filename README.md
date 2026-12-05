@@ -23,8 +23,7 @@ What's the specific gap you're closing, and for whom?
 What does your solution do? Who is it for? What's the core user flow?
 
 ## Architecture
-See [`artifacts/arch/`](artifacts/arch/) for the diagram. Summarize the key
-components and data flow here in 3-5 sentences.
+See the [workflow chart](artifacts/arch/) or download the [chart and explanation (PDF)](artifacts/arch/synthforge-architecture.pdf).
 
 ## How to run
 ```bash
