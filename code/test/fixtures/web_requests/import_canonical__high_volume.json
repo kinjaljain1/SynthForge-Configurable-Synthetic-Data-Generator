@@ -1,0 +1,471 @@
+{
+  "request_id": "req_azepdus",
+  "submitted_at": "2026-12-05T22:40:54.673Z",
+  "client": {
+    "app": "synthforge-web",
+    "version": "1.0"
+  },
+  "project": {
+    "id": "prj_negp9fm",
+    "name": "Import canonical",
+    "description": "",
+    "use_case": "relational_etl"
+  },
+  "schema": {
+    "source": "import",
+    "source_format": "canonical",
+    "source_files": [
+      {
+        "role": "schema",
+        "filename": "shipments.canonical.json",
+        "content": "{\n  \"name\": \"Shipment Events\",\n  \"canonical_version\": \"1.0\",\n  \"entities\": [\n    {\n      \"name\": \"shipments\",\n      \"description\": \"\",\n      \"fields\": [\n        {\n          \"name\": \"shipment_id\",\n          \"type\": \"string\",\n          \"semantic\": \"identifier.shipment\",\n          \"semanticConfirmed\": true,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": true,\n          \"pk\": true,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": \"^SHP-\\\\d{6}$\",\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": \"SHP-######\"\n        },\n        {\n          \"name\": \"origin_city\",\n          \"type\": \"string\",\n          \"semantic\": \"address.city\",\n          \"semanticConfirmed\": true,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"destination_city\",\n          \"type\": \"string\",\n          \"semantic\": \"address.city\",\n          \"semanticConfirmed\": true,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"carrier\",\n          \"type\": \"enum\",\n          \"semantic\": \"logistics.carrier\",\n          \"semanticConfirmed\": false,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [\n            \"BLUEDART\",\n            \"DHL\",\n            \"FEDEX\",\n            \"UPS\"\n          ],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"weight_kg\",\n          \"type\": \"decimal\",\n          \"semantic\": \"logistics.weight_kg\",\n          \"semanticConfirmed\": false,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": 0.1,\n          \"max\": 500,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"created_at\",\n          \"type\": \"datetime\",\n          \"semantic\": \"datetime.timestamp\",\n          \"semanticConfirmed\": false,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        }\n      ]\n    },\n    {\n      \"name\": \"shipment_events\",\n      \"description\": \"\",\n      \"fields\": [\n        {\n          \"name\": \"event_id\",\n          \"type\": \"integer\",\n          \"semantic\": \"identifier.generic\",\n          \"semanticConfirmed\": false,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": true,\n          \"pk\": true,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"shipment_id\",\n          \"type\": \"string\",\n          \"semantic\": \"identifier.shipment\",\n          \"semanticConfirmed\": true,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"event_type\",\n          \"type\": \"enum\",\n          \"semantic\": \"generic\",\n          \"semanticConfirmed\": false,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [\n            \"CREATED\",\n            \"PICKED_UP\",\n            \"IN_TRANSIT\",\n            \"OUT_FOR_DELIVERY\",\n            \"DELIVERED\"\n          ],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"event_ts\",\n          \"type\": \"datetime\",\n          \"semantic\": \"datetime.timestamp\",\n          \"semanticConfirmed\": false,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"location\",\n          \"type\": \"string\",\n          \"semantic\": \"address.city\",\n          \"semanticConfirmed\": true,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": null,\n          \"max\": null,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        },\n        {\n          \"name\": \"sequence_no\",\n          \"type\": \"integer\",\n          \"semantic\": \"sequence.number\",\n          \"semanticConfirmed\": false,\n          \"required\": true,\n          \"nullable\": false,\n          \"unique\": false,\n          \"pk\": false,\n          \"min\": 1,\n          \"max\": 20,\n          \"minLength\": null,\n          \"maxLength\": null,\n          \"pattern\": null,\n          \"enum\": [],\n          \"default\": null,\n          \"description\": \"\",\n          \"genPattern\": null\n        }\n      ]\n    }\n  ],\n  \"relationships\": [\n    {\n      \"cardinality\": \"1:N\",\n      \"optional\": false,\n      \"parent\": \"shipments\",\n      \"parentField\": \"shipment_id\",\n      \"child\": \"shipment_events\",\n      \"childField\": \"shipment_id\"\n    }\n  ],\n  \"rules\": []\n}"
+      }
+    ],
+    "canonical": {
+      "canonical_version": "1.0",
+      "name": "Shipment Events",
+      "source_format": "canonical",
+      "entities": [
+        {
+          "name": "shipments",
+          "description": "",
+          "fields": [
+            {
+              "name": "shipment_id",
+              "type": "string",
+              "semantic": "identifier.shipment",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^SHP-\\d{6}$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": "SHP-######"
+            },
+            {
+              "name": "origin_city",
+              "type": "string",
+              "semantic": "address.city",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "destination_city",
+              "type": "string",
+              "semantic": "address.city",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "carrier",
+              "type": "enum",
+              "semantic": "logistics.carrier",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "BLUEDART",
+                "DHL",
+                "FEDEX",
+                "UPS"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "weight_kg",
+              "type": "decimal",
+              "semantic": "logistics.weight_kg",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 0.1,
+              "max": 500,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "created_at",
+              "type": "datetime",
+              "semantic": "datetime.timestamp",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        },
+        {
+          "name": "shipment_events",
+          "description": "",
+          "fields": [
+            {
+              "name": "event_id",
+              "type": "integer",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "shipment_id",
+              "type": "string",
+              "semantic": "identifier.shipment",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "event_type",
+              "type": "enum",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "CREATED",
+                "PICKED_UP",
+                "IN_TRANSIT",
+                "OUT_FOR_DELIVERY",
+                "DELIVERED"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "event_ts",
+              "type": "datetime",
+              "semantic": "datetime.timestamp",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "location",
+              "type": "string",
+              "semantic": "address.city",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "sequence_no",
+              "type": "integer",
+              "semantic": "sequence.number",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 1,
+              "max": 20,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "cardinality": "1:N",
+          "optional": false,
+          "parent": "shipments",
+          "parentField": "shipment_id",
+          "child": "shipment_events",
+          "childField": "shipment_id"
+        }
+      ],
+      "rules": [],
+      "warnings": [],
+      "unsupported": []
+    }
+  },
+  "generation_config": {
+    "config_version": "1.0",
+    "project": {
+      "name": "Import canonical",
+      "description": "",
+      "use_case": "relational_etl"
+    },
+    "schema_ref": {
+      "name": "Shipment Events",
+      "source_format": "canonical",
+      "canonical_version": "1.0",
+      "fingerprint": "e146ac949743a973"
+    },
+    "random_seed": 20261205,
+    "locale": "en-US",
+    "date_range": {
+      "start": "2026-01-01",
+      "end": "2026-11-30"
+    },
+    "seasonality": "none",
+    "output_formats": [
+      "csv",
+      "json"
+    ],
+    "total_records": 800,
+    "entities": [
+      {
+        "entity": "shipments",
+        "volume_mode": "fixed",
+        "count": 200,
+        "resolved_count": 200
+      },
+      {
+        "entity": "shipment_events",
+        "volume_mode": "ratio",
+        "parent_entity": "shipments",
+        "records_per_parent": 3,
+        "resolved_count": 600
+      }
+    ],
+    "distributions": [
+      {
+        "entity": "shipments",
+        "field": "shipment_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipments",
+        "field": "origin_city",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipments",
+        "field": "destination_city",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipments",
+        "field": "carrier",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipments",
+        "field": "weight_kg",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipments",
+        "field": "created_at",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipment_events",
+        "field": "event_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipment_events",
+        "field": "shipment_id",
+        "distribution": "relationship",
+        "params": {
+          "parent_entity": "shipments",
+          "parent_field": "shipment_id"
+        }
+      },
+      {
+        "entity": "shipment_events",
+        "field": "event_type",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipment_events",
+        "field": "event_ts",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipment_events",
+        "field": "location",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "shipment_events",
+        "field": "sequence_no",
+        "distribution": "auto",
+        "params": {}
+      }
+    ]
+  },
+  "profile": {
+    "profile_version": "1.0",
+    "pack_id": "PK-4A52D3A2",
+    "profile": "high_volume",
+    "profile_name": "High Volume",
+    "random_seed": 20261205,
+    "quality_mix": {
+      "valid_pct": 95,
+      "invalid_pct": 3,
+      "anomalous_pct": 2
+    },
+    "rules": [
+      {
+        "config_rule_id": "def_ab5w512",
+        "defect_id": "null_values",
+        "defect_name": "Null values",
+        "case_class": "invalid",
+        "category": "COMPLETENESS",
+        "enabled": true,
+        "target": {
+          "entity": "shipment_events",
+          "field": "event_type"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 18,
+          "resolved_count": 18
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "nullStyle": "null"
+        },
+        "expected_check": "not_null",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_c9y009n",
+        "defect_id": "value_outlier",
+        "defect_name": "Value outliers",
+        "case_class": "anomalous",
+        "category": "STATISTICAL ANOMALIES",
+        "enabled": true,
+        "target": {
+          "entity": "shipment_events",
+          "field": "sequence_no"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 12,
+          "resolved_count": 12
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "severity": "strong",
+          "side": "high"
+        },
+        "expected_check": "zscore_monitor",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      }
+    ]
+  }
+}

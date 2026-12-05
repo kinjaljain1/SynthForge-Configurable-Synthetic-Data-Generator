@@ -1,0 +1,425 @@
+{
+  "request_id": "req_ab5w512",
+  "submitted_at": "2026-12-05T22:40:54.659Z",
+  "client": {
+    "app": "synthforge-web",
+    "version": "1.0"
+  },
+  "project": {
+    "id": "prj_negp9fm",
+    "name": "Import json_schema",
+    "description": "",
+    "use_case": "relational_etl"
+  },
+  "schema": {
+    "source": "import",
+    "source_format": "json_schema",
+    "source_files": [
+      {
+        "role": "schema",
+        "filename": "payments.schema.json",
+        "content": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payments\",\n  \"type\": \"object\",\n  \"$defs\": {\n    \"Merchant\": {\n      \"type\": \"object\",\n      \"required\": [\n        \"merchant_id\",\n        \"name\",\n        \"country\"\n      ],\n      \"properties\": {\n        \"merchant_id\": {\n          \"type\": \"string\",\n          \"pattern\": \"^MER-[0-9]{6}$\"\n        },\n        \"name\": {\n          \"type\": \"string\",\n          \"maxLength\": 80\n        },\n        \"country\": {\n          \"type\": \"string\",\n          \"enum\": [\n            \"US\",\n            \"IN\",\n            \"GB\",\n            \"DE\"\n          ]\n        },\n        \"onboarded_at\": {\n          \"type\": \"string\",\n          \"format\": \"date-time\"\n        }\n      }\n    },\n    \"Payment\": {\n      \"type\": \"object\",\n      \"required\": [\n        \"payment_id\",\n        \"merchant_id\",\n        \"amount\",\n        \"currency\",\n        \"status\",\n        \"created_at\"\n      ],\n      \"properties\": {\n        \"payment_id\": {\n          \"type\": \"string\",\n          \"format\": \"uuid\"\n        },\n        \"merchant_id\": {\n          \"type\": \"string\",\n          \"x-references\": \"Merchant.merchant_id\"\n        },\n        \"amount\": {\n          \"type\": \"number\",\n          \"minimum\": 0.5,\n          \"maximum\": 50000\n        },\n        \"currency\": {\n          \"type\": \"string\",\n          \"enum\": [\n            \"USD\",\n            \"INR\",\n            \"GBP\",\n            \"EUR\"\n          ]\n        },\n        \"status\": {\n          \"type\": \"string\",\n          \"enum\": [\n            \"AUTHORIZED\",\n            \"CAPTURED\",\n            \"REFUNDED\",\n            \"FAILED\"\n          ]\n        },\n        \"card_last4\": {\n          \"type\": \"string\",\n          \"pattern\": \"^[0-9]{4}$\"\n        },\n        \"customer_email\": {\n          \"type\": \"string\",\n          \"format\": \"email\"\n        },\n        \"created_at\": {\n          \"type\": \"string\",\n          \"format\": \"date-time\"\n        },\n        \"metadata\": {\n          \"oneOf\": [\n            {\n              \"type\": \"object\"\n            },\n            {\n              \"type\": \"null\"\n            }\n          ]\n        }\n      }\n    }\n  }\n}"
+      }
+    ],
+    "canonical": {
+      "canonical_version": "1.0",
+      "name": "Payments",
+      "source_format": "json_schema",
+      "entities": [
+        {
+          "name": "merchants",
+          "description": "",
+          "fields": [
+            {
+              "name": "merchant_id",
+              "type": "string",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^MER-[0-9]{6}$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": "MER-######"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "semantic": "person.full_name",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 80,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "country",
+              "type": "enum",
+              "semantic": "address.country",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "US",
+                "IN",
+                "GB",
+                "DE"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "onboarded_at",
+              "type": "datetime",
+              "semantic": "generic",
+              "required": false,
+              "nullable": true,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        },
+        {
+          "name": "payments",
+          "description": "",
+          "fields": [
+            {
+              "name": "payment_id",
+              "type": "uuid",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "merchant_id",
+              "type": "string",
+              "semantic": "identifier.generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "amount",
+              "type": "decimal",
+              "semantic": "finance.currency_amount",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 0.5,
+              "max": 50000,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "currency",
+              "type": "enum",
+              "semantic": "finance.currency_code",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "USD",
+                "INR",
+                "GBP",
+                "EUR"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "status",
+              "type": "enum",
+              "semantic": "code.status",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "AUTHORIZED",
+                "CAPTURED",
+                "REFUNDED",
+                "FAILED"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "card_last4",
+              "type": "string",
+              "semantic": "generic",
+              "required": false,
+              "nullable": true,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^[0-9]{4}$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": "####"
+            },
+            {
+              "name": "customer_email",
+              "type": "string",
+              "semantic": "person.email",
+              "required": false,
+              "nullable": true,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "created_at",
+              "type": "datetime",
+              "semantic": "datetime.timestamp",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "cardinality": "1:N",
+          "optional": false,
+          "parent": "merchants",
+          "parentField": "merchant_id",
+          "child": "payments",
+          "childField": "merchant_id"
+        }
+      ],
+      "rules": [],
+      "warnings": [],
+      "unsupported": [
+        {
+          "where": "payments.metadata",
+          "construct": "oneOf",
+          "action": "Polymorphic composition is not supported. Choose a concrete type for this field."
+        }
+      ]
+    }
+  },
+  "generation_config": {
+    "config_version": "1.0",
+    "project": {
+      "name": "Import json_schema",
+      "description": "",
+      "use_case": "relational_etl"
+    },
+    "schema_ref": {
+      "name": "Payments",
+      "source_format": "json_schema",
+      "canonical_version": "1.0",
+      "fingerprint": "9611f4a077bf87f0"
+    },
+    "random_seed": 20261205,
+    "locale": "en-US",
+    "date_range": {
+      "start": "2026-01-01",
+      "end": "2026-11-30"
+    },
+    "seasonality": "none",
+    "output_formats": [
+      "csv",
+      "json"
+    ],
+    "total_records": 160,
+    "entities": [
+      {
+        "entity": "merchants",
+        "volume_mode": "fixed",
+        "count": 40,
+        "resolved_count": 40
+      },
+      {
+        "entity": "payments",
+        "volume_mode": "ratio",
+        "parent_entity": "merchants",
+        "records_per_parent": 3,
+        "resolved_count": 120
+      }
+    ],
+    "distributions": [
+      {
+        "entity": "merchants",
+        "field": "merchant_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "merchants",
+        "field": "name",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "merchants",
+        "field": "country",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "merchants",
+        "field": "onboarded_at",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "payments",
+        "field": "payment_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "payments",
+        "field": "merchant_id",
+        "distribution": "relationship",
+        "params": {
+          "parent_entity": "merchants",
+          "parent_field": "merchant_id"
+        }
+      },
+      {
+        "entity": "payments",
+        "field": "amount",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "payments",
+        "field": "currency",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "payments",
+        "field": "status",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "payments",
+        "field": "card_last4",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "payments",
+        "field": "customer_email",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "payments",
+        "field": "created_at",
+        "distribution": "auto",
+        "params": {}
+      }
+    ]
+  },
+  "profile": {
+    "profile_version": "1.0",
+    "pack_id": "PK-5090EF6F",
+    "profile": "all_valid",
+    "profile_name": "All Valid",
+    "random_seed": 20261205,
+    "quality_mix": {
+      "valid_pct": 100,
+      "invalid_pct": 0,
+      "anomalous_pct": 0
+    },
+    "rules": []
+  }
+}

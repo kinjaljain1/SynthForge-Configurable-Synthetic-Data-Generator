@@ -1,0 +1,646 @@
+{
+  "request_id": "req_c2yq150",
+  "submitted_at": "2026-12-05T22:40:54.638Z",
+  "client": {
+    "app": "synthforge-web",
+    "version": "1.0"
+  },
+  "project": {
+    "id": "prj_negp9fm",
+    "name": "Sample banking",
+    "description": "",
+    "use_case": "relational_etl"
+  },
+  "schema": {
+    "source": "sample",
+    "source_format": "sample",
+    "source_files": [],
+    "canonical": {
+      "canonical_version": "1.0",
+      "name": "Banking Transactions",
+      "source_format": "sample",
+      "entities": [
+        {
+          "name": "accounts",
+          "description": "",
+          "fields": [
+            {
+              "name": "account_id",
+              "type": "string",
+              "semantic": "identifier.account",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^ACC-\\d{8}$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": "ACC-########"
+            },
+            {
+              "name": "customer_name",
+              "type": "string",
+              "semantic": "person.full_name",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 80,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "account_type",
+              "type": "enum",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "CHECKING",
+                "SAVINGS",
+                "CREDIT"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "branch_code",
+              "type": "string",
+              "semantic": "finance.branch_code",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": "^BR\\d{4}$",
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": "BR####"
+            },
+            {
+              "name": "opened_on",
+              "type": "date",
+              "semantic": "datetime.date",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "balance",
+              "type": "decimal",
+              "semantic": "finance.currency_amount",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 0,
+              "max": 250000,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "currency",
+              "type": "enum",
+              "semantic": "finance.currency_code",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "USD",
+                "EUR",
+                "GBP"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        },
+        {
+          "name": "transactions",
+          "description": "",
+          "fields": [
+            {
+              "name": "txn_id",
+              "type": "uuid",
+              "semantic": "identifier.transaction",
+              "required": true,
+              "nullable": false,
+              "unique": true,
+              "pk": true,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "account_id",
+              "type": "string",
+              "semantic": "identifier.account",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "txn_type",
+              "type": "enum",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "DEBIT",
+                "CREDIT",
+                "TRANSFER",
+                "FEE"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "amount",
+              "type": "decimal",
+              "semantic": "finance.currency_amount",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": 0.01,
+              "max": 20000,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "txn_ts",
+              "type": "datetime",
+              "semantic": "datetime.timestamp",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "channel",
+              "type": "enum",
+              "semantic": "generic",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "ATM",
+                "ONLINE",
+                "BRANCH",
+                "MOBILE"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "merchant_category",
+              "type": "string",
+              "semantic": "finance.merchant_category",
+              "required": false,
+              "nullable": true,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": 40,
+              "pattern": null,
+              "enum": [],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            },
+            {
+              "name": "status",
+              "type": "enum",
+              "semantic": "code.status",
+              "required": true,
+              "nullable": false,
+              "unique": false,
+              "pk": false,
+              "min": null,
+              "max": null,
+              "minLength": null,
+              "maxLength": null,
+              "pattern": null,
+              "enum": [
+                "POSTED",
+                "PENDING",
+                "REVERSED"
+              ],
+              "default": null,
+              "description": "",
+              "genPattern": null
+            }
+          ]
+        }
+      ],
+      "relationships": [
+        {
+          "cardinality": "1:N",
+          "optional": false,
+          "parent": "accounts",
+          "parentField": "account_id",
+          "child": "transactions",
+          "childField": "account_id"
+        }
+      ],
+      "rules": [
+        {
+          "enabled": true,
+          "type": "condition",
+          "entity": "transactions",
+          "when": {
+            "field": "txn_type",
+            "op": "=",
+            "value": "FEE"
+          },
+          "then": {
+            "field": "channel",
+            "op": "=",
+            "value": "ONLINE"
+          },
+          "description": "Fees are always posted through the online channel"
+        }
+      ],
+      "warnings": [],
+      "unsupported": []
+    }
+  },
+  "generation_config": {
+    "config_version": "1.0",
+    "project": {
+      "name": "Sample banking",
+      "description": "",
+      "use_case": "relational_etl"
+    },
+    "schema_ref": {
+      "name": "Banking Transactions",
+      "source_format": "canonical",
+      "canonical_version": "1.0",
+      "fingerprint": "144207a9353712d6"
+    },
+    "random_seed": 20261205,
+    "locale": "en-US",
+    "date_range": {
+      "start": "2026-01-01",
+      "end": "2026-11-30"
+    },
+    "seasonality": "none",
+    "output_formats": [
+      "csv",
+      "json"
+    ],
+    "total_records": 160,
+    "entities": [
+      {
+        "entity": "accounts",
+        "volume_mode": "fixed",
+        "count": 40,
+        "resolved_count": 40
+      },
+      {
+        "entity": "transactions",
+        "volume_mode": "ratio",
+        "parent_entity": "accounts",
+        "records_per_parent": 3,
+        "resolved_count": 120
+      }
+    ],
+    "distributions": [
+      {
+        "entity": "accounts",
+        "field": "account_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "accounts",
+        "field": "customer_name",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "accounts",
+        "field": "account_type",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "accounts",
+        "field": "branch_code",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "accounts",
+        "field": "opened_on",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "accounts",
+        "field": "balance",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "accounts",
+        "field": "currency",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "transactions",
+        "field": "txn_id",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "transactions",
+        "field": "account_id",
+        "distribution": "relationship",
+        "params": {
+          "parent_entity": "accounts",
+          "parent_field": "account_id"
+        }
+      },
+      {
+        "entity": "transactions",
+        "field": "txn_type",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "transactions",
+        "field": "amount",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "transactions",
+        "field": "txn_ts",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "transactions",
+        "field": "channel",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "transactions",
+        "field": "merchant_category",
+        "distribution": "auto",
+        "params": {}
+      },
+      {
+        "entity": "transactions",
+        "field": "status",
+        "distribution": "auto",
+        "params": {}
+      }
+    ]
+  },
+  "profile": {
+    "profile_version": "1.0",
+    "pack_id": "PK-C4472131",
+    "profile": "negative",
+    "profile_name": "Negative Testing",
+    "random_seed": 20261205,
+    "quality_mix": {
+      "valid_pct": 60,
+      "invalid_pct": 40,
+      "anomalous_pct": 0
+    },
+    "rules": [
+      {
+        "config_rule_id": "def_6bigsqu",
+        "defect_id": "null_values",
+        "defect_name": "Null values",
+        "case_class": "invalid",
+        "category": "COMPLETENESS",
+        "enabled": true,
+        "target": {
+          "entity": "transactions",
+          "field": "txn_type"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 16,
+          "resolved_count": 16
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "nullStyle": "null"
+        },
+        "expected_check": "not_null",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_38v6i72",
+        "defect_id": "invalid_enum",
+        "defect_name": "Invalid enum values",
+        "case_class": "invalid",
+        "category": "VALIDITY",
+        "enabled": true,
+        "target": {
+          "entity": "accounts",
+          "field": "account_type"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 8,
+          "resolved_count": 8
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "token": "UNKNOWN"
+        },
+        "expected_check": "enum_domain",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_dudvfl3",
+        "defect_id": "out_of_range",
+        "defect_name": "Out-of-range values",
+        "case_class": "invalid",
+        "category": "VALIDITY",
+        "enabled": true,
+        "target": {
+          "entity": "transactions",
+          "field": "amount"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 16,
+          "resolved_count": 16
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "direction": "both",
+          "spread": 25
+        },
+        "expected_check": "range_check",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_sjc73gm",
+        "defect_id": "broken_fk",
+        "defect_name": "Broken foreign keys",
+        "case_class": "invalid",
+        "category": "REFERENTIAL INTEGRITY",
+        "enabled": true,
+        "target": {
+          "entity": "transactions",
+          "field": "account_id"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 16,
+          "resolved_count": 16
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "strategy": "nonexistent"
+        },
+        "expected_check": "fk_exists",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      },
+      {
+        "config_rule_id": "def_4lhr321",
+        "defect_id": "malformed_date",
+        "defect_name": "Malformed dates",
+        "case_class": "invalid",
+        "category": "VALIDITY",
+        "enabled": true,
+        "target": {
+          "entity": "accounts",
+          "field": "opened_on"
+        },
+        "targeting": {
+          "mode": "count",
+          "value": 8,
+          "resolved_count": 8
+        },
+        "selection": {
+          "strategy": "random",
+          "condition": null
+        },
+        "params": {
+          "style": "impossible"
+        },
+        "expected_check": "date_format",
+        "allow_overlap": false,
+        "preserve_constraints": true
+      }
+    ]
+  }
+}

@@ -16,13 +16,19 @@ Everything that can't be carried over is listed in Translation.notes, never drop
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
-from ..canonical import CanonicalSchema
+from ..canonical import CanonicalSchema, Entity, FieldSpec, parent_first
 from ..converters import Hints, convert_text
+from ..generator.builder import expected_children
+from ..generator.values import _number_limits      # the generator's own numeric range for a field
+from ..mutation.catalog import derived_fields
 from ..profiles import BUILT_IN, Profile
+from ..validator.field_checks import check_value
 
 
 class RequestError(ValueError):
@@ -87,7 +93,7 @@ def translate(request: dict[str, Any]) -> Translation:
     config["profile"] = profile.profile_id
     config["quality_mix"] = {"dataset": {"bad_pct": profile.quality_mix.get("bad_pct", 0),
                                          "anomaly_pct": profile.quality_mix.get("anomaly_pct", 0)}}
-    config["defects"], config["boundary_cases"] = _rules(schema, web_profile.get("rules") or [], notes)
+    config["defects"], config["boundary_cases"] = _rules(schema, web_profile.get("rules") or [], config, notes)
     if profile.profile_id == "sparse":
         config.setdefault("optional_field_null_rate", 0.7)
     pack_id = str(web_profile.get("pack_id") or config["config_id"])
@@ -101,22 +107,47 @@ def _schema(web: dict[str, Any], used: set[tuple[str, str]], notes: list[str]) -
     if web.get("source") == "import" and files:
         primary = next((f for f in files if f.get("role") in ("schema", "data_dictionary")), files[0])
         dictionary = next((f for f in files if f.get("role") == "data_dictionary"), None)
+        template = next((f for f in files if f.get("role") == "data_template"), None)
         chosen = dictionary or primary                      # our CSV converter reads the dictionary
         fmt = FORMATS.get(str(web.get("source_format")))
+        # a dictionary describes one table; the web app names it after the data template
+        # (loans_template.csv -> loans), and the config and rules use that name
+        entity = (_template_entity(str(template.get("filename") or ""))
+                  if fmt == "csv_dictionary" and template is not None else None)
+        hints = Hints(source_name=chosen.get("filename"), entity_name=entity)
         try:
-            converted = convert_text(chosen["content"], fmt, Hints(source_name=chosen.get("filename")),
-                                     filename=chosen.get("filename") or "").schema
-            missing = sorted(f"{e}.{f}" for e, f in used if not _has(converted, e, f))
+            converted = convert_text(chosen["content"], fmt, hints, filename=chosen.get("filename") or "").schema
+            missing = sorted(f"{e}.{f}" if f else e for e, f in used if not _has(converted, e, f))
             if not missing:
                 return converted, f"converted from {chosen.get('filename') or 'the uploaded file'} by our {fmt or 'detected'} converter"
-            notes.append("the schema was edited in the browser (the config names " + ", ".join(missing[:5])
-                         + " that the uploaded file doesn't have), so the browser's schema was used")
+            notes.append(f"our converter's reading of {chosen.get('filename')} has no " + ", ".join(missing[:5])
+                         + (" ..." if len(missing) > 5 else "")
+                         + " (named by the configuration), so the browser's schema was used")
         except Exception as exc:                            # a format our converter rejects: say so, go on
-            notes.append(f"our converter could not read {chosen.get('filename')}: {exc}; the browser's schema was used")
+            notes.append(f"our converter could not read {chosen.get('filename')} ({_first_line(exc)}); "
+                         "the browser's schema was used")
     canonical = web.get("canonical")
     if not isinstance(canonical, dict) or not canonical.get("entities"):
         raise RequestError("the request has no schema: no readable source file and no canonical.entities")
     return _from_browser(canonical, notes), "the browser's schema"
+
+
+def _template_entity(filename: str) -> str | None:
+    """The web app's table name for a CSV template (04-parsers.js parseCSVDict): the file name
+    without its extension and a trailing '_template', in snake case."""
+    stem = re.sub(r"\.[^.]+$", "", filename)
+    stem = re.sub(r"_?template$", "", stem, flags=re.I)
+    stem = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", stem)
+    stem = re.sub(r"[\s\-]+", "_", stem)
+    return re.sub(r"[^\w]", "", stem).lower() or None
+
+
+def _first_line(exc: Exception, limit: int = 300) -> str:
+    """An error in one short line: converter errors can run to dozens of pydantic lines, each
+    followed by a 'For further information visit ...' link."""
+    lines = [ln.strip() for ln in str(exc).splitlines() if ln.strip() and not ln.strip().startswith("For further information")]
+    text = " ".join(lines) or type(exc).__name__
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def _has(schema: CanonicalSchema, entity: str, field_name: str) -> bool:
@@ -215,26 +246,26 @@ def _config(schema: CanonicalSchema, web: dict[str, Any], project: dict[str, Any
         "volume": {}, "distributions": {}, "outputs": {"formats": []},
     }
     known = {e.name for e in schema.entities}
+    rows = {str(v.get("entity")): int(v.get("resolved_count") or v.get("count") or 0) for v in web.get("entities") or []}
     for v in web.get("entities") or []:
         name = v.get("entity")
         if name not in known:
             notes.append(f"volume for unknown entity {name!r} ignored")
             continue
-        if v.get("volume_mode") == "ratio" and v.get("parent_entity"):
-            rel = next((r for r in schema.relationships if r.child == name and r.parent == v["parent_entity"]), None)
-            per = max(0, int(round(float(v.get("records_per_parent") or 1))))
-            if rel is not None:
-                config["volume"][name] = {"relationship": rel.relationship_id, "per_parent": {"min": per, "max": per}}
-                continue
-            notes.append(f"{name}: no relationship to {v['parent_entity']}, so {v.get('resolved_count')} rows were made instead")
-        config["volume"][name] = int(v.get("resolved_count") or v.get("count") or 10)
+        config["volume"][name] = _volume(schema, v, rows, notes)
     for e in schema.entities:                                   # an entity the web app sent no volume for
         config["volume"].setdefault(e.name, 10)
+    planned = _planned_rows(schema, config["volume"])
 
+    conflicts: list[dict[str, Any]] = []
     for d in web.get("distributions") or []:
-        spec = _distribution(schema, d, notes)
+        spec = _distribution(schema, d, notes, conflicts, planned)
         if spec is not None:
             config["distributions"][f"{d['entity']}.{d['field']}"] = spec
+    if conflicts:
+        first = conflicts[0]
+        raise RequestError(f"the distribution for {first['field']} asks for values the schema does not allow: "
+                           f"{first['problem']}", {"distributions": conflicts})
     dates = web.get("date_range") or {}
     if dates.get("start") and dates.get("end"):
         config["date_range"] = [{"field": f"{e.name}.{f.name}", "start": dates["start"], "end": dates["end"]}
@@ -253,49 +284,198 @@ def _config(schema: CanonicalSchema, web: dict[str, Any], project: dict[str, Any
     return config
 
 
+def _planned_rows(schema: CanonicalSchema, volume: dict[str, Any]) -> dict[str, int]:
+    """The most rows each entity can get from the config's volumes (after any one-per-parent cap),
+    parents first, as the generator makes them."""
+    planned: dict[str, int] = {}
+    for e in parent_first(schema):
+        spec = volume.get(e.name)
+        rel = next((r for r in schema.relationships if isinstance(spec, dict)
+                    and r.relationship_id == spec.get("relationship")), None)
+        high = expected_children(spec, planned.get(rel.parent, 0) if rel else 0)[1]
+        planned[e.name] = int(high) if high != math.inf else 0
+    return planned
+
+
+def _one_child_per_parent(schema: CanonicalSchema, rel) -> bool:
+    """A parent can have at most one child: the relationship says one-to-one, or the child's
+    foreign key is unique on its own (UNIQUE or the whole primary key)."""
+    child = schema.entity(rel.child)
+    if rel.cardinality == "one_to_one":
+        return True
+    return len(rel.child_key) == 1 and (bool(child.field(rel.child_key[0]).unique) or child.primary_key == rel.child_key)
+
+
+def _volume(schema: CanonicalSchema, v: dict[str, Any], rows: dict[str, int], notes: list[str]) -> Any:
+    """One web volume -> the config's volume: a row count, or children per parent row.
+
+    Where a parent can have only one child (a unique foreign key), more than one child per parent
+    would repeat the key and break the base rows, so the ratio is capped at one per parent and a
+    smaller share becomes a per-parent probability."""
+    name = v["entity"]
+    count = int(v.get("resolved_count") or v.get("count") or 10)
+    parent = v.get("parent_entity") if v.get("volume_mode") == "ratio" else None
+    rel = next((r for r in schema.relationships if r.child == name and r.parent == parent), None) if parent else None
+    if parent and rel is None:
+        notes.append(f"{name}: no relationship to {parent}, so {count} rows were made instead")
+        return count
+    if rel is None:                                             # a fixed count: does a one-to-one link limit it?
+        rel = next((r for r in schema.relationships if r.child == name and r.parent != name
+                    and _one_child_per_parent(schema, r) and rows.get(r.parent)), None)
+        if rel is None:
+            return count
+        per = count / rows[rel.parent]
+    else:
+        raw = v.get("records_per_parent")
+        per = max(0.0, float(raw)) if raw not in (None, "") else 1.0
+    if _one_child_per_parent(schema, rel):
+        if per > 1:
+            notes.append(f"{name}: {rel.parent} can have only one {name} row ({rel.relationship_id}, "
+                         f"{name}.{rel.child_key[0]} is unique), so {per:g} per parent was capped at 1 "
+                         f"({rows.get(rel.parent, '?')} rows at most instead of {count})")
+        if per >= 1:
+            return {"relationship": rel.relationship_id, "per_parent": {"min": 1, "max": 1}}
+        if parent is None and rel.cardinality == "one_to_one":
+            return count                                        # the generator gives each its own parent
+        if parent is None:
+            notes.append(f"{name}: {name}.{rel.child_key[0]} is unique, so each {rel.parent} row gets at most one "
+                         f"{name} row; {count} of {rows[rel.parent]} became a {per:.0%} chance per {rel.parent} row, "
+                         f"so the row count is close to {count}, not exact")
+        return {"relationship": rel.relationship_id, "per_parent_probability": round(per, 6)}
+    if per != int(per):                                         # 2.5 per parent: the exact total, parents at random
+        return count
+    return {"relationship": rel.relationship_id, "per_parent": {"min": int(per), "max": int(per)}}
+
+
+def _fixed_values_problem(schema: CanonicalSchema, entity: Entity, f: FieldSpec, values: list[str],
+                          d: dict[str, Any]) -> str | None:
+    """Why the field can't hold these typed-in values in valid rows, or None when it can."""
+    if f.name in entity.primary_key or f.unique:
+        return (f"{entity.name}.{f.name} must be unique, so its values can't come from "
+                f"{'one fixed value' if len(values) == 1 else f'a list of {len(values)} values'}")
+    for raw in values:
+        try:
+            value = _as_field_type(f, raw)
+        except (TypeError, ValueError, ArithmeticError):
+            return f"{raw!r} is not a {f.type} value for {entity.name}.{f.name}"
+        problem = check_value(value, f)
+        if problem:
+            return f"{raw!r} for {entity.name}.{f.name}: {problem[1]}"
+    return None
+
+
+def _as_field_type(f: FieldSpec, raw: str) -> Any:
+    """A value typed in the web app (always text) in the field's own type, as the generator makes it."""
+    if f.type == "integer":
+        number = Decimal(str(raw).strip())
+        if number != number.to_integral_value():
+            raise ValueError(raw)
+        return int(number)
+    if f.type == "decimal":
+        return Decimal(str(raw).strip())
+    if f.type == "boolean":
+        if str(raw).lower() not in ("true", "false"):
+            raise ValueError(raw)
+        return str(raw).lower() == "true"
+    return raw
+
+
 def _in_age_rule(schema: CanonicalSchema, entity: str, name: str) -> bool:
     return any(r.entity == entity and r.type == "min_age" and name in (r.params.get("field"), r.params.get("reference"))
                for r in schema.rules)
 
 
-def _distribution(schema: CanonicalSchema, d: dict[str, Any], notes: list[str]) -> dict[str, Any] | None:
+NUMERIC = ("integer", "decimal")
+
+
+def _distribution(schema: CanonicalSchema, d: dict[str, Any], notes: list[str],
+                  conflicts: list[dict[str, Any]], rows: dict[str, int]) -> dict[str, Any] | None:
+    """One web distribution -> a generation_config distribution, or None (the field's default).
+
+    Values the user typed (a constant, weighted categories) must be values the field may hold:
+    otherwise the "clean" rows would break the schema, so the request is refused (conflicts)
+    instead of producing rows the validator rejects after generation."""
     kind, p = d.get("distribution") or "auto", d.get("params") or {}
-    if kind in ("auto", "relationship", "pattern"):
+    if kind == "relationship":
         return None
     e = next((x for x in schema.entities if x.name == d.get("entity")), None)
     if e is None or not e.has_field(str(d.get("field"))):
-        notes.append(f"distribution for unknown field {d.get('entity')}.{d.get('field')} ignored")
+        if kind != "auto":
+            notes.append(f"distribution for unknown field {d.get('entity')}.{d.get('field')} ignored")
         return None
     f = e.field(d["field"])
+    where = f"{e.name}.{f.name}"
+    if p.get("nullRate") not in (None, ""):
+        notes.append(f"{where}: a per-field null rate ({p['nullRate']}%) is not supported; optional fields use the run's null rate")
+    if kind == "auto" and f.type in NUMERIC and (p.get("min") not in (None, "") or p.get("max") not in (None, "")):
+        kind = "uniform"                                    # the range the user typed, without a chosen shape
+        notes.append(f"{where}: 'automatic' with a range is generated as uniform in that range")
+    if kind == "auto":
+        return None
+    if kind == "pattern":
+        notes.append(f"{where}: pattern templates are not used by the backend generator; "
+                     "values follow the field's own type and pattern")
+        return None
+    if f.name in derived_fields(schema, e):
+        notes.append(f"{where}: calculated by a schema rule, so its distribution ({kind}) is not used")
+        return None
     num = lambda k: float(p[k]) if p.get(k) not in (None, "") else None
-    if kind == "weighted" and isinstance(p.get("weights"), dict):
-        weights = {str(k): float(v) for k, v in p["weights"].items() if float(v or 0) > 0}
-        if f.type == "boolean" and not weights:
+    if kind == "weighted" and f.type == "boolean":
+        if isinstance(p.get("weights"), dict):
+            weights = {str(k).lower(): float(v) for k, v in p["weights"].items() if float(v or 0) > 0}
+        elif p.get("pTrue") is not None:
+            t = max(0.0, min(100.0, float(p["pTrue"])))
+            weights = {k: w for k, w in (("true", t), ("false", 100 - t)) if w}
+        else:
             return None
         return {"type": "weighted", "weights": weights} if weights else None
-    if kind == "weighted" and f.type == "boolean" and p.get("pTrue") is not None:
-        t = max(0.0, min(100.0, float(p["pTrue"])))
-        return {"type": "weighted", "weights": {k: w for k, w in (("true", t), ("false", 100 - t)) if w}}
-    if kind == "constant":
-        notes.append(f"{e.name}.{f.name}: 'constant' is generated as a single weighted value")
-        return {"type": "weighted", "weights": {str(p.get("value", "")): 1}} if p.get("value") not in (None, "") else None
+    if kind == "uniform" and f.type == "category" and f.enum:
+        return {"type": "weighted", "weights": {str(v): 1 for v in f.enum}}
+    if kind in ("weighted", "constant"):
+        if kind == "constant":
+            values = [p.get("value")] if p.get("value") not in (None, "") else []
+            weights = {str(v): 1.0 for v in values}
+        elif isinstance(p.get("weights"), dict):
+            weights = {str(k): float(v) for k, v in p["weights"].items() if float(v or 0) > 0}
+        else:
+            weights = {c.strip(): 1.0 for c in str(p.get("categories") or "").split(",") if c.strip()}
+        if not weights:
+            notes.append(f"{where}: '{kind}' has no values; the field's default is used")
+            return None
+        problem = _fixed_values_problem(schema, e, f, list(weights), d)
+        if problem:
+            conflicts.append({"field": where, "distribution": kind, "values": list(weights), "problem": problem})
+            return None
+        return {"type": "weighted", "weights": weights}
     if f.type in ("date", "timestamp"):
-        if kind == "sequential":
-            notes.append(f"{e.name}.{f.name}: sequential dates are generated as uniform dates in the date range")
+        if kind in ("sequential", "skewed"):
+            notes.append(f"{where}: {kind} dates are generated as uniform dates in the date range")
         return None                                         # the date range covers it
+    if f.type not in NUMERIC:
+        notes.append(f"{where}: distribution {kind!r} applies to numbers; the field's default "
+                     f"({'unique ' if f.unique or f.name in e.primary_key else ''}{f.type} values) is used")
+        return None
     if kind == "uniform":
         spec = {"type": "uniform", "min": num("min"), "max": num("max")}
     elif kind == "normal":
         spec = {"type": "normal", "mean": num("mean"), "stddev": num("std") or num("stddev"), "min": num("min"), "max": num("max")}
         if spec["mean"] is None or not spec["stddev"]:
+            notes.append(f"{where}: a normal distribution needs a mean and a standard deviation; the field's default is used")
             return None
     elif kind == "skewed":
         skew = num("skew") or 2.0
         spec = {"type": "skewed", "min": num("min"), "max": num("max"), "decay": round(1 / max(skew, 1.01), 3)}
     elif kind == "sequential":
-        spec = {"type": "sequential", "start": num("start") or 1, "step": num("step") or 1}
+        spec = {"type": "sequential", "start": num("start") if num("start") is not None else 1, "step": num("step") or 1}
+        last = spec["start"] + spec["step"] * (max(rows.get(e.name, 1), 1) - 1)
+        outside = [v for v in (spec["start"], last) if (f.min is not None and v < float(f.min)) or (f.max is not None and v > float(f.max))]
+        if outside:
+            conflicts.append({"field": where, "distribution": kind, "values": [spec["start"], last],
+                              "problem": f"{where} would run from {spec['start']:g} to {last:g} over {rows.get(e.name)} rows, "
+                                         f"outside its limits {f.min}..{f.max}"})
+            return None
     else:
-        notes.append(f"{e.name}.{f.name}: distribution {kind!r} not supported; the field's default is used")
+        notes.append(f"{where}: distribution {kind!r} not supported; the field's default is used")
         return None
     for bound, side in (("min", f.min), ("max", f.max)):    # stay inside the schema's own limits
         if spec.get(bound) is None:
@@ -313,14 +493,20 @@ def _profile(web: dict[str, Any], notes: list[str]) -> Profile:
     name = PROFILES.get(str(web.get("profile") or "custom"), "custom")
     base = {"profile_id": name, **BUILT_IN.get(name, BUILT_IN["custom"])}
     profile = Profile.from_dict(base, "web app")
+    # The web app already turned its profile into rules (one per defect, each with its row count,
+    # SF.applyProfile/autoAllocate), so the built-in profile must not add defects of its own:
+    # the request's rules are the whole plan. Its mix is kept as the target the report compares to.
+    profile.suggested_defects = []
     mix = web.get("quality_mix") or {}
     if mix:
+        # the web app has no boundary share: its boundary rules carry their own counts
         profile.quality_mix = {"bad_pct": float(mix.get("invalid_pct") or 0), "anomaly_pct": float(mix.get("anomalous_pct") or 0),
-                               "boundary_valid_pct": float(profile.quality_mix.get("boundary_valid_pct", 0))}
+                               "boundary_valid_pct": 0.0}
     return profile
 
 
-def _rules(schema: CanonicalSchema, web_rules: list[dict[str, Any]], notes: list[str]) -> tuple[list[dict], list[dict]]:
+def _rules(schema: CanonicalSchema, web_rules: list[dict[str, Any]], config: dict[str, Any],
+           notes: list[str]) -> tuple[list[dict], list[dict]]:
     defects, boundary = [], []
     for n, r in enumerate(web_rules, start=1):
         if r.get("enabled") is False:
@@ -383,6 +569,12 @@ def _rules(schema: CanonicalSchema, web_rules: list[dict[str, Any]], notes: list
             params["chars"] = str(p["chars"])
         if web_id == "boundary_values" and p.get("edge") in ("min", "max"):
             params["side"] = p["edge"]
+        if ours == "VALUE_OUTLIER" and field_name:
+            window = _outlier_window(schema.entity(entity).field(field_name), p,
+                                     config["distributions"].get(f"{entity}.{field_name}"), rid, notes)
+            if window is None:
+                continue
+            params.update(window)
         sel = (r.get("selection") or {}).get("strategy")
         if sel in ("first", "last") and "count" in item:
             notes.append(f"rule {rid}: selection '{sel}' is applied as random rows")
@@ -390,6 +582,45 @@ def _rules(schema: CanonicalSchema, web_rules: list[dict[str, Any]], notes: list
             notes.append(f"rule {rid}: conditional selection is not supported yet; random rows were used")
         (boundary if ours == "BOUNDARY_VALUE" else defects).append(item)
     return defects, boundary
+
+
+SEVERITY = {"mild": 1, "strong": 2, "extreme": 4}       # how many generated ranges beyond the range
+
+
+def _outlier_window(f: FieldSpec, p: dict[str, Any], spec: dict[str, Any] | None, rid: str,
+                    notes: list[str]) -> dict[str, Any] | None:
+    """VALUE_OUTLIER's {min, max}: a valid but unusual value, from the web rule's side and severity.
+
+    The generator draws a field's values from a range (the field's limits narrowed by its
+    distribution; 1000 wide when a side is open). On an open side an outlier goes well beyond
+    that range (severity: 1, 2 or 4 range-widths out), which is still valid. On a closed side
+    it can't leave the limits, so it sits in the outer tenth of the range, as the catalog
+    default does. None (rule skipped, with a note) when the field has no room for one."""
+    if f.type not in NUMERIC:
+        notes.append(f"rule {rid}: value outliers need a number field; {f.name} is {f.type}; skipped")
+        return None
+    low, high = _number_limits(f, spec or {})
+    width = (high - low) or 1
+    want = p.get("side") if p.get("side") in ("high", "low") else "high"
+    open_sides = [s for s in ("high", "low") if (f.max if s == "high" else f.min) is None
+                  and (spec or {}).get("max" if s == "high" else "min") is None]
+    side = want if want in open_sides or not open_sides else open_sides[0]
+    if p.get("side") == "both":
+        notes.append(f"rule {rid}: outliers on both tails are made on the {side} tail only")
+    elif side != want:
+        notes.append(f"rule {rid}: {f.name} has a declared {'maximum' if want == 'high' else 'minimum'}, "
+                     f"so the outliers are on the {side} tail")
+    if side in open_sides:
+        reach = SEVERITY.get(str(p.get("severity")), 2) * width
+        lo, hi = (high + reach, high + reach + width / 2) if side == "high" else (low - reach - width / 2, low - reach)
+    else:
+        lo, hi = (high - width / 10, high) if side == "high" else (low, low + width / 10)
+    if f.type == "integer":
+        lo, hi = math.ceil(lo), math.floor(hi)
+        if lo > hi:
+            notes.append(f"rule {rid}: {f.name}'s range {low}..{high} is too narrow for an outlier; skipped")
+            return None
+    return {"min": lo, "max": hi}
 
 
 def _schema_rule(schema: CanonicalSchema, entity: str, field_name: str | None, kinds: tuple[str, ...]) -> str | None:
