@@ -40,7 +40,8 @@ def validate(dataset: Dataset, config=None) -> ValidationReport:
             for field in entity.fields:
                 problem = check_value(row.get(field.name), field, field.name in row)
                 if problem:
-                    report.findings.append(Finding(problem[0], entity.name, position, field.name, row.get(field.name), problem[1]))
+                    report.findings.append(Finding(problem[0], entity.name, position, problem[2],
+                                                   _at(row, problem[2]), problem[1]))
                     bad_fields.setdefault(entity.name, {}).setdefault(position, set()).add(field.name)
             for name in row.keys() - known:
                 report.findings.append(Finding("unknown_field", entity.name, position, name, row[name], "not in the schema"))
@@ -54,6 +55,14 @@ def validate(dataset: Dataset, config=None) -> ValidationReport:
     if config is not None:
         report.findings += config_findings(dataset, config)
     return report
+
+
+def _at(row, path: str):
+    """The value at a dotted path ("vehicle.make"), or None when any step is missing."""
+    value = row
+    for step in path.split("."):
+        value = value.get(step) if isinstance(value, dict) else None
+    return value
 
 
 __all__ = ["Finding", "ValidationReport", "check_value", "validate"]

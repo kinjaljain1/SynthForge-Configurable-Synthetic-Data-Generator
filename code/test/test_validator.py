@@ -75,3 +75,26 @@ def test_config_checks_count_and_ranges():
     report = validate(Dataset(SCHEMA, {"customers": rows}), config)
     assert sorted(f.check for f in report.findings) == ["config:date_range", "config:distribution",
                                                          "config:distribution", "config:volume"]
+
+
+NESTED = CanonicalSchema.from_dict({
+    "schema_id": "api",
+    "entities": [{"name": "request", "primary_key": [], "fields": [
+        {"name": "ref", "type": "string", "required": True},
+        {"name": "vehicle", "type": "object", "required": True, "fields": [
+            {"name": "plate", "type": "string", "required": True, "pattern": "^[A-Z0-9]{2,8}$"},
+            {"name": "model_year", "type": "integer", "required": True, "min": 1990, "max": 2027}]}]}],
+})
+
+
+@pytest.mark.parametrize("vehicle, check, path", [
+    ({"plate": "AB12", "model_year": "2018a"}, "type", "vehicle.model_year"),
+    ({"plate": "AB12", "model_year": 1981}, "range", "vehicle.model_year"),
+    ({"plate": "A-#2", "model_year": 2020}, "pattern", "vehicle.plate"),
+    ({"model_year": 2020}, "required", "vehicle.plate"),
+    ({"plate": "AB12", "model_year": 2020, "colour": "red"}, "unknown_field", "vehicle.colour"),
+    ("a van", "type", "vehicle"),
+])
+def test_nested_problems_are_reported_at_their_dotted_path(vehicle, check, path):
+    report = validate(Dataset(NESTED, {"request": [{"ref": "R1", "vehicle": vehicle}]}))
+    assert [(f.check, f.field) for f in report.findings] == [(check, path)]
