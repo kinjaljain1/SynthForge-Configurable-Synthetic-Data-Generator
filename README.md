@@ -9,19 +9,28 @@ Configurable synthetic data and test scenario generator (CodeItOn 2026, use case
 - [How to run](#how-to-run)
 - [Tech stack](#tech-stack)
 - [Security](#security)
+- [Assumptions](#assumptions)
+- [Limitations](#limitations)
 - [Team](#team)
 
 ## Problem
-Teams that test ETL jobs, data pipelines, APIs and web forms need realistic test data with known good and bad
-records, but they cannot use production data. The full use case is in [`USE_CASE.md`](USE_CASE.md) and the
-official statement is [`docs/Use case/UC08_SynthForge_Problem_Statement.pdf`](docs/Use%20case/UC08_SynthForge_Problem_Statement.pdf).
+QA engineers, data engineers and developers who test ETL jobs, event pipelines, APIs and web forms need realistic
+test data with a known mix of good records, bad records, anomalies and edge cases. Production data cannot be used
+(privacy, access and compliance), and hand-made test files are small, slow to build, hard to reproduce and do not
+say which records are meant to fail. The gap is a tool that turns a schema definition into large, fictional,
+reproducible test data whose defects are planned, recorded and then proven by checking the files actually written.
+The full use case is in [`USE_CASE.md`](USE_CASE.md) and the official statement is
+[`docs/Use case/UC08_SynthForge_Problem_Statement.pdf`](docs/Use%20case/UC08_SynthForge_Problem_Statement.pdf).
 
 ## Solution
 SynthForge turns a schema definition into a seeded, reproducible synthetic dataset, adds a planned mix of
 defects, anomalies and boundary values, checks the written files, and reports what it found against what it injected.
+It is for testers and engineers who need trustworthy test data without touching real data. It covers the four
+demonstration use cases: relational ETL (multi-table data with keys), event pipelines (batches of events with
+late, missing and drifting data), API payloads (request and response cases) and web forms (field-level edge cases).
 
 - **Schema in:** SQL DDL, JSON Schema, OpenAPI, CSV + data dictionary, or canonical JSON. Every format is converted to one canonical schema.
-- **Generate:** volumes, seed, date range, locale and distributions come from `generation_config.json`. The same seed gives the same rows.
+- **Generate:** volumes, seed, date range and distributions come from `generation_config.json`. The same seed gives the same rows.
 - **Defects:** the chosen error profile (`profile.json`) sets the quality mix and the defect rules. Every injected change is recorded in `anomaly_ledger.csv`. An uploaded profile is checked before anything runs, and a wrong one is refused with the reason (see [Input checks](#input-checks)).
 - **Check and export:** the written files are validated, and a quality report (`quality_report.json` / `.md`) and `manifest.json` are produced. Run `python -m synthforge formats` for the full list of output formats.
 
@@ -59,8 +68,61 @@ checks them again on every request (it is the authority, and its message is show
   be one of the supported formats; the backend detects each file's format from its content, not its name. The wizard
   also refuses empty files and files larger than 10 MB (the backend does not limit size itself).
 
+### Supported features
+**Schema inputs** (`python -m synthforge formats` prints this list):
+
+| Format | Files | Notes |
+|---|---|---|
+| SQL DDL | `.sql`, `.ddl` | `CREATE TABLE` with primary, foreign and unique keys, `NOT NULL`, `CHECK` (ranges, `IN` lists) |
+| JSON Schema | `.schema.json`, `.schema.yaml` | Object schemas (one entity per `$defs` / `definitions` object), enums, formats, min/max, patterns, arrays |
+| OpenAPI 3.x | `.openapi.yaml`, `.openapi.json` | Component schemas, used for API payload cases |
+| CSV + data dictionary | `.csv` | A header template plus one dictionary row per field (type, required, unique, min, max, length, allowed values, pattern) |
+| Canonical JSON | `.canonical.json` | SynthForge's own model; it holds everything, including cross-field rules other formats cannot express |
+
+**Field types:** `integer`, `decimal`, `boolean`, `string`, `text`, `date`, `timestamp`, `uuid`, `email`, `url`,
+`category` (enum), `array` and `object`, with constraints for required, nullable, unique, min/max, length, pattern,
+allowed values and array size. Fields can also carry a semantic type (for example a person's name or a phone
+number) so values look realistic while staying fictional.
+
+**Relationships and rules:** one-to-many and one-to-one foreign keys (children are generated per parent, so every
+key resolves), plus cross-field rules: `compare` (for example `end_date >= start_date`), `conditional_required`,
+`derived_sum` (a parent total equals the sum of its children), `derived_product`, `max_duration_minutes` and `min_age`.
+
+**Distributions:** sequential, uniform, normal, weighted categories and skewed (a fixed value is a weighted category
+with one value), with a date range for dates.
+
+**Defects and anomalies** (each recorded in `anomaly_ledger.csv` with the check expected to catch it):
+- Invalid data: `NULL_VALUE`, `BLANK_VALUE`, `MISSING_FIELD`, `INVALID_TYPE`, `MALFORMED_DATE`, `OUT_OF_RANGE`,
+  `EXCESSIVE_LENGTH`, `ILLEGAL_CHARACTERS`, `INVALID_ENUM`, `DUPLICATE_RECORD`, `DUPLICATE_KEY`, `BROKEN_FOREIGN_KEY`,
+  `ORPHAN_RECORD`, `INCONSISTENT_FIELD_COMBINATION`.
+- Anomalies (valid but unusual): `VALUE_OUTLIER`.
+- Boundary cases (valid, at the limit): `BOUNDARY_VALUE`.
+- Pipeline mode only: `LATE_OR_OUT_OF_ORDER_EVENT`, `MISSING_BATCH`, `SCHEMA_DRIFT`, `TIMESTAMP_GAP`, `VOLUME_SPIKE`,
+  `DISTRIBUTION_SHIFT`.
+
+**Testing profiles:** valid, mixed quality, negative, boundary, anomaly rich, sparse, high volume, schema drift and
+custom. A profile sets the quality mix (bad, anomaly and boundary percentages) and the suggested defects; the
+config's own values always win.
+
+**Outputs:** CSV, JSON, JSON Lines, XML, Excel (XLSX), Parquet and SQL `INSERT` statements, plus
+`anomaly_ledger.csv`, `quality_report.json` / `.md` (counts, quality mix, defects by type, schema, referential
+integrity and rule checks, missed defects and unexplained findings) and `manifest.json` (seed, versions and SHA-256
+of every input and output). Everything downloads as one zip.
+
+**Validation:** the written files are read back and checked, not the in-memory rows. Every finding is matched with
+the ledger in both directions: a ledger entry nobody detected is reported as a missed defect, and a finding with no
+ledger entry as an unexplained finding. A run passes only when both lists are empty.
+
 ## Architecture
 See the [workflow chart](artifacts/arch/) or download the [chart and explanation (PDF)](artifacts/arch/synthforge-architecture.pdf).
+
+The wizard is a single page of plain HTML, CSS and JavaScript that the FastAPI backend serves at `/`; it keeps every
+input in the browser and sends one request at the review step. The backend translates that request (or the uploaded
+files) into one canonical schema, a generation config and a profile, then runs the same pipeline the command line
+uses. The pipeline has four stages: convert each schema format to the canonical model, generate valid rows from the
+seed (parents before children, so foreign keys resolve), inject the planned defects while recording each one in the
+ledger, and write every output format. Finally the validator reads the written files back, reconciles its findings
+with the ledger and writes the quality report and manifest, which the wizard shows and offers as downloads.
 
 | Part | Where |
 |---|---|
@@ -143,9 +205,39 @@ records the SHA-256 of the config, the schema file and every output file.
 - No secrets are needed: there are no API keys or external services. `.env.example` holds only harmless example values (`APP_PORT`, the port used by the Docker image); never commit `.env` or real secrets.
 - Optional environment variables (all listed in `.env.example`): `SYNTHFORGE_FRONTEND` (folder of the wizard, if it lives elsewhere), `SOURCE_DATE_EPOCH` (fixed manifest timestamp) and `SYNTHFORGE_SAMPLES` (organiser sample zip, used by tests and `samples`).
 - The Docker image runs as a non-root user, and the application code in it is read-only to that user.
-- SynthForge is meant for definitions only (schemas, configurations, data dictionaries), not real records. All generated values are fictional.
+- SynthForge is meant for definitions only (schemas, configurations, data dictionaries), not real records. All generated values are fictional: names and text come from built-in fictional lists, emails use reserved example domains (such as `example.test`), websites use `example.com`, and phone numbers use the reserved `555-01xx` range. No personal data is stored; jobs live in memory and in a temporary working folder.
 - Schema rules and expressions are parsed as data; the code does not call `eval` or `exec` on them.
 - Uploads are checked for their kind (config, schema, profile), format and size, but there is no automatic check that rejects real records or personal data, so do not upload production data, credentials or confidential material.
+
+## Assumptions
+- Inputs are definitions only (schemas, configs, profiles, data dictionaries), never real records.
+- When the same model is given in several formats, the canonical JSON is the most complete and is used as it is.
+- A config that asks for defects or anomalies needs an uploaded profile; there is no hidden default profile. A
+  config that asks for valid data only runs without one.
+- The same config, schema, seed and SynthForge version must give the same data, so randomness comes only from the seed.
+- The organisers' sample packs are used to check behaviour and consistency (counts, defects, reconciliation, edge
+  values), not to reproduce their exact random rows.
+- AI is not used: generation is fully deterministic and offline.
+
+## Limitations
+- Jobs and upload runs are kept in memory, so they are lost when the server restarts. One server process is assumed.
+- Output files are named after the schema's entities (for example `event_registration.xlsx`); a config's
+  `file_naming` pattern is not applied yet.
+- Parquet output contains every row, bad rows included, as long as the values fit the column types.
+- On the upload path the ledger's `pack_id` is the config's `config_id` (for example `P05-event-registration-boundary`),
+  while the organisers' reference packs use underscores.
+- The wizard's own SQL and schema importers mark every foreign key as one-to-many. The backend caps a unique foreign
+  key at one child per parent and says so in the run notes, so the generated count can be lower than the wizard's plan.
+- The wizard lets you type fixed values for unique or patterned fields; the backend refuses them with a 422 that names
+  the field.
+- The wizard's fonts and the `/docs` API page load assets from a CDN. Offline, the wizard falls back to system fonts
+  and `/docs` does not render; everything else works offline.
+- The backend does not limit upload size (the wizard refuses files over 10 MB).
+- The wizard's locale and date seasonality settings are sent but not used by the generator yet; the run notes say so.
+- Stream defects (late events, missing batches, schema drift, gaps, spikes, distribution shift) apply in pipeline mode only.
+- When the backend cannot be reached, the wizard can run a simpler in-browser generator instead; its results are
+  labelled as generated in the browser and are not the backend's validated output.
+- There is no reliable way to detect real personal data in an upload; this is a documented safeguard limit, not a check.
 
 ## Team
 Team T36. Members (from `submission.yaml`):
@@ -154,45 +246,3 @@ Team T36. Members (from `submission.yaml`):
 - [Aricode2005](https://github.com/Aricode2005)
 - [sufianabcy](https://github.com/sufianabcy)
 - [utkrshm](https://github.com/utkrshm)
-
----
-### Must-have files (delete this section before submitting)
-We build, test and run every repo automatically from a fresh clone, without internet access, before the judges
-review the finalists. A repo that builds and runs gets credit for those checks. If it doesn't build in our sandbox,
-you don't lose points for it: those checks just aren't scored, and organisers look at it by hand. A repo with **no
-Dockerfile** (or still the placeholder) can't earn them at all.
-
-Use the **Submission self-check** to make sure yours works: **Actions → Submission self-check → Run workflow**, then
-open the run's Summary (or run `bash .github/scripts/self-check.sh` if you have Docker). It's advisory and doesn't
-affect your score. Run it after big changes and once more before the freeze.
-
-| File | Why it matters |
-|---|---|
-| Your own `Dockerfile` at the repo root (or in `code/`) | We build and start your app from it. The `Dockerfile` in the template is a **placeholder** with the rules in it: replace the whole file |
-| Every file your Dockerfile copies, e.g. `code/requirements.txt` / `package.json` / `pom.xml` / `go.mod` | A missing one fails the build: in our dry run, 2 of 10 builds failed on a missing `code/requirements.txt` |
-| Your test tool **inside the image**: `pytest` in `requirements.txt` / `jest` in `devDependencies` | We run your tests inside your own image; without the test tool they can't run at all |
-| An app that listens on `0.0.0.0` on the port your Dockerfile `EXPOSE`s, ideally with a `GET /health` route | We start the container and check it answers; `127.0.0.1`/`localhost` can't be reached from outside the container |
-| Tests under `code/test/` that pass **without internet** | Tests run with no network: mock LLM and other external API calls |
-| `README.md` (your own, all sections), `artifacts/arch/` diagram, `artifacts/demo/DEMO.md` link | Scored as artifacts |
-| Your deck in `docs/` (`CodeItOn_LT_Demo_UC##_Team##_2026.pptx`), copied from `docs/Presentation template/` | Used for the finalist presentation and judging |
-| `.env.example` (names only, no real values) and `submission.yaml` as we filled it in | Needed to start the app; identifies your team |
-
-Or check it by hand from a fresh clone:
-```bash
-git clone <this-repo-url> check && cd check
-docker build -t check .
-docker run --rm --network=none check python -m pytest   # or: npm test / mvn -o test
-```
-
-### Submission checklist (delete before submitting)
-- [ ] Deleted all `Delete this file` placeholder READMEs under `code/src`, `code/test`, `artifacts/arch`, `artifacts/demo`
-- [ ] Left `submission.yaml` as the organisers filled it in (team and use case come from the roster)
-- [ ] Added a real architecture diagram to `artifacts/arch/`
-- [ ] Added a demo link to `artifacts/demo/DEMO.md` **before the 06:00 hard freeze** (unlisted YouTube / Loom)
-- [ ] Added your deck to `docs/` as `CodeItOn_LT_Demo_UC##_Team##_2026.pptx`, every `[placeholder]` filled in, guidance slide deleted
-- [ ] Replaced the placeholder `Dockerfile` with your own; it builds **from a fresh clone** (every file it copies is committed) and the app responds on its exposed port
-- [ ] Tests exist under `code/test`, the test tool is installed in the image, and they pass with no internet
-- [ ] `.env.example` lists every required environment variable (no real secrets)
-- [ ] No committed secrets, API keys, or real personal data anywhere in the repo
-- [ ] Ran **Actions → Submission self-check → Run workflow** on your final code: green (or you know why it isn't)
-- [ ] Everything pushed before **06:00**: the repo becomes read-only then, with no grace period
