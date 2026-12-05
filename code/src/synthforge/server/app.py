@@ -1,24 +1,28 @@
 """The web backend.
 
-Upload and generate (the main page, /):
-    POST /api/v1/runs                     multipart: config (generation_config.json), schemas (one or more),
-                                          profile (required when the config asks for defects or
-                                          anomalies, else ignored): runs the pipeline, returns the summary
-    GET  /api/v1/runs/{run_id}/download   everything written, as one zip
-    GET  /                                the upload page
-
-The wizard web app (code/frontend, its contract in code/frontend/docs/API.md), at /wizard:
+The wizard web app (code/frontend, its contract in code/frontend/docs/API.md), the main page:
+    GET  /                                               the wizard (code/frontend), built on request
+    GET  /wizard                                         the same page, kept for old links
     POST /api/v1/generation-jobs                         submit; 202 {job_id, status}
     GET  /api/v1/generation-jobs/{job_id}                status, then summary, report, artifacts
     GET  /api/v1/generation-jobs/{job_id}/artifacts/{id} one file
     GET  /api/v1/generation-jobs/{job_id}/bundle         every file in one zip
-    GET  /api/v1/health                                  is the backend up
-    GET  /wizard                                         the wizard (code/frontend)
+
+Upload and generate (a plain page for ready-made config and schema files):
+    GET  /upload                          the upload page
+    POST /api/v1/runs                     multipart: config (generation_config.json), schemas (one or more),
+                                          profile (required when the config asks for defects or
+                                          anomalies, else ignored): runs the pipeline, returns the summary
+    GET  /api/v1/runs/{run_id}/download   everything written, as one zip
+
+Health:
+    GET  /health, GET /api/v1/health      is the backend up (200 JSON)
 
 Run it with:  python -m synthforge serve   (then open http://127.0.0.1:8000)
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -35,13 +39,35 @@ UPLOAD_PAGE = Path(__file__).parent / "static" / "index.html"
 FRONTEND_CANDIDATES = ("code/frontend", "frontend")
 
 
+FRONTEND_ENV = "SYNTHFORGE_FRONTEND"     # optional: the web app's folder, when it lives somewhere else
+
+FRONTEND_MISSING = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>SynthForge</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;line-height:1.5">
+<h1>SynthForge</h1>
+<p>The API is running, but the web app was not found. It is looked up in <code>code/frontend</code>
+(or <code>frontend</code>) from the current folder and the folders above the server code, or in the
+folder named by <code>$SYNTHFORGE_FRONTEND</code>.</p>
+<p>Meanwhile, use the <a href="/upload">upload page</a> or the <a href="/docs">API docs</a>.</p>
+</body></html>"""
+
+
+def _is_frontend(folder: Path) -> bool:
+    return (folder / "src" / "index.template.html").is_file()
+
+
 def find_frontend(start: Path | None = None) -> Path | None:
-    """The web app's folder (holding build.py and src/), looked up from here and the repo root."""
+    """The web app's folder (holding build.py and src/): $SYNTHFORGE_FRONTEND if set, else looked up
+    from the current folder and from every folder above this file (so it works from any cwd, in the
+    repo and in the Docker image, where the code sits at /app/code/src and the web app at /app/code/frontend)."""
+    if os.environ.get(FRONTEND_ENV):
+        folder = Path(os.environ[FRONTEND_ENV]).resolve()
+        return folder if _is_frontend(folder) else None
     here = Path(start or __file__).resolve()
     for base in [Path.cwd(), *here.parents]:
         for name in FRONTEND_CANDIDATES:
             folder = base / name
-            if (folder / "src" / "index.template.html").is_file():
+            if _is_frontend(folder):
                 return folder
     return None
 
@@ -68,6 +94,7 @@ def create_app(store: JobStore | None = None, frontend: Path | None = None, wait
     def problem(status: int, message: str, details: dict[str, Any] | None = None) -> JSONResponse:
         return JSONResponse({"message": message, "details": details or {}}, status_code=status)
 
+    @app.get("/health")
     @app.get("/api/v1/health")
     def health() -> dict[str, Any]:
         return {"status": "ok", "frontend": str(web) if web else None}
@@ -142,14 +169,19 @@ def create_app(store: JobStore | None = None, frontend: Path | None = None, wait
             return problem(404, f"no run {run_id}")
         return FileResponse(outcome.bundle, filename=f"synthforge_{run_id}.zip", media_type="application/zip")
 
-    @app.get("/", response_class=HTMLResponse)
+    @app.get("/upload", response_class=HTMLResponse)
     def upload_page():
         return HTMLResponse(UPLOAD_PAGE.read_text(encoding="utf-8"))
 
+    @app.get("/", response_class=HTMLResponse)
     @app.get("/wizard", response_class=HTMLResponse)
     def index():
         if web is None:
-            return HTMLResponse("<p>SynthForge API is running. The web app was not found (code/frontend).</p>")
-        return HTMLResponse(build_frontend(web))
+            return HTMLResponse(FRONTEND_MISSING, status_code=503)
+        try:
+            return HTMLResponse(build_frontend(web))
+        except OSError as error:       # a file of the web app went missing after start-up
+            return HTMLResponse(FRONTEND_MISSING.replace("was not found", f"could not be read ({type(error).__name__})"),
+                                status_code=503)
 
     return app
