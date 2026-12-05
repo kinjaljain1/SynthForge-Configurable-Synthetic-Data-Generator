@@ -33,7 +33,7 @@ from typing import Any
 from ..canonical import CanonicalSchema
 from ..converters import Hints, convert_text, detect_format
 from ..generator import GenerationConfig
-from ..pipeline import run
+from ..pipeline import SchemaFile, run
 from ..profiles import Profile, profile_problems
 
 CONFIG_KEYS = {"seed", "volume", "defects", "quality_mix", "distributions", "boundary_cases", "outputs", "mode",
@@ -339,8 +339,12 @@ def generate_from_upload(config_file: UploadedFile, schemas: list[UploadedFile],
     config = GenerationConfig.from_dict(raw)
     pack_id = str(raw.get("config_id") or run_id)
     out = folder / "output"
+    # the schema file the run used, for its hash in the manifest; named as the config names it when it is that file
+    named = raw.get("schema", {}).get("path") if isinstance(raw.get("schema"), dict) else None
+    label = str(named) if named and PurePosixPath(str(named)).name == main.upload.name else main.upload.name
+    schema_file = SchemaFile(inputs / main.upload.name, label)
     result = run(schema, config, out, formats=formats, profile=profile, config_path=config_path, pack_id=pack_id,
-                 drift_schemas={target: r.schema for target, r in choice.drift.items()})
+                 schema_file=schema_file, drift_schemas={target: r.schema for target, r in choice.drift.items()})
 
     steps = [
         f"schema {main.upload.name} read as {main.format}"

@@ -2,6 +2,7 @@
 through the real pipeline. A job must finish, its ledger must match the validator, and the
 results must have the shape the web app reads (summary, quality_report.sections, artifacts)."""
 import csv
+import hashlib
 import io
 import json
 import zipfile
@@ -238,6 +239,17 @@ def test_upload_config_and_schema_and_download_the_zip(client, samples, pack):
     names = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content)).namelist()
     assert {"output/anomaly_ledger.csv", "output/quality_report.json", "output/manifest.json",
             "input/generation_config.json"} <= set(names)
+
+
+@pytest.mark.parametrize("pack", PACKS)
+def test_the_manifest_records_the_hash_of_the_uploaded_schema(client, samples, pack):
+    files = _upload(samples, PACKS[pack])
+    name, data = files[1][1][0], files[1][1][1]
+    run = client.post("/api/v1/runs", files=files).json()
+    bundle = zipfile.ZipFile(io.BytesIO(client.get(run["download"]).content))
+    schema = json.loads(bundle.read("output/manifest.json"))["schema"]
+    assert schema["sha256"] == hashlib.sha256(data).hexdigest(), schema
+    assert schema["file"].endswith(name), schema
 
 
 def test_canonical_json_is_used_as_it_is_and_nothing_else_is_converted(client, samples):
