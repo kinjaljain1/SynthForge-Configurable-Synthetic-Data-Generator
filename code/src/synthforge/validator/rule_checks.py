@@ -24,6 +24,7 @@ def rule_findings(schema: CanonicalSchema, tables: dict[str, list[Row]],
     rows_with_findings: positions that already have any finding (a derived sum skips their parents)."""
     findings: list[Finding] = []
     flagged = {name: set(positions) for name, positions in rows_with_findings.items()}
+    groups: dict[str, dict[tuple, list]] = {}             # children per parent, built once in this run
     row_rules = [r for r in schema.rules if r.type != "derived_sum"]
     sum_rules = [r for r in schema.rules if r.type == "derived_sum"]
     for rule in row_rules + sum_rules:                    # sums last: they look at the children's findings
@@ -36,14 +37,17 @@ def rule_findings(schema: CanonicalSchema, tables: dict[str, list[Row]],
         for position, row in enumerate(rows, start=1):
             if position in skip_rows.get(rule.entity, set()) or used & bad_fields.get(rule.entity, {}).get(position, set()):
                 continue
-            problem = broken_rule(rule, row, types, schema, tables, flagged)
+            problem = broken_rule(rule, row, types, schema, tables, flagged, groups)
             if problem:
                 findings.append(Finding(f"rule:{rule.rule_id}", rule.entity, position, rule_field(rule), None, problem))
                 flagged.setdefault(rule.entity, set()).add(position)
     return findings
 
 
-def broken_rule(rule: Rule, row: Row, types: dict[str, str], schema, tables, flagged) -> str | None:
+def broken_rule(rule: Rule, row: Row, types: dict[str, str], schema, tables, flagged,
+                groups: dict[str, dict[tuple, list]] | None = None) -> str | None:
+    """Why the row breaks the rule, or None. groups: a cache of children per parent for derived
+    sums, owned by the caller and valid only for these tables (None: group them on each call)."""
     p = rule.params
     if rule.type == "compare":
         result = compare(row.get(p["left"]), types[p["left"]], p["operator"], row.get(p["right"]), types[p["right"]])
@@ -77,16 +81,21 @@ def broken_rule(rule: Rule, row: Row, types: dict[str, str], schema, tables, fla
             return f"younger than {p['years']} on {p['reference']} ({_age(born, on)})"
         return None
     if rule.type == "derived_sum":
-        return _derived_sum(rule, row, schema, tables, flagged)
+        return _derived_sum(rule, row, schema, tables, flagged, groups)
     return None
 
 
-def _derived_sum(rule: Rule, row: Row, schema, tables, flagged) -> str | None:
+def _derived_sum(rule: Rule, row: Row, schema, tables, flagged, groups) -> str | None:
     rel = next(r for r in schema.relationships if r.relationship_id == rule.params["relationship"])
-    groups = _children_by_parent(rel, tables)
+    if groups is None:
+        children = _children_by_parent(rel, tables)
+    else:
+        if rel.relationship_id not in groups:
+            groups[rel.relationship_id] = _children_by_parent(rel, tables)
+        children = groups[rel.relationship_id]
     key = tuple(row.get(k) for k in rel.parent_key)
     total, child_flagged = Decimal(0), flagged.get(rel.child, set())
-    for position, child in groups.get(key, []):
+    for position, child in children.get(key, []):
         if position in child_flagged:
             return None                                       # its lines have findings: skip (root cause)
         number = to_decimal(child.get(rule.params["child_field"]))
@@ -97,20 +106,12 @@ def _derived_sum(rule: Rule, row: Row, schema, tables, flagged) -> str | None:
     return None if _same_amount(target, total) else f"{rule.params['target']} {target} is not the sum {total}"
 
 
-_GROUPS: dict[tuple, dict] = {}
-
-
 def _children_by_parent(rel, tables) -> dict[tuple, list[tuple[int, Row]]]:
-    """Each parent key's children with their positions (built once per relationship and table)."""
-    children = tables.get(rel.child, [])
-    cache_key = (rel.relationship_id, id(children))
-    if cache_key not in _GROUPS:
-        groups: dict[tuple, list] = {}
-        for position, child in enumerate(children, start=1):
-            groups.setdefault(tuple(child.get(k) for k in rel.child_key), []).append((position, child))
-        _GROUPS.clear()
-        _GROUPS[cache_key] = groups
-    return _GROUPS[cache_key]
+    """Each parent key's children with their positions."""
+    groups: dict[tuple, list] = {}
+    for position, child in enumerate(tables.get(rel.child, []), start=1):
+        groups.setdefault(tuple(child.get(k) for k in rel.child_key), []).append((position, child))
+    return groups
 
 
 def fields_used(rule: Rule) -> set[str]:
