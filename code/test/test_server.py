@@ -190,8 +190,18 @@ def test_upload_one_zip_with_a_sql_schema(client, samples):
 
 def test_upload_problems_are_explained(client, samples):
     config = samples.read_bytes(f"03_sample_packs/{PACKS['P02']}/input/generation_config.json")
-    r = client.post("/api/v1/runs", files=[("files", ("generation_config.json", config, "application/json"))])
-    assert r.status_code == 422 and "retail_orders.canonical.json" in r.json()["message"]
+    raw = json.loads(config)
+    raw["schema"]["path"] = "01_schemas/nowhere/unknown.sql"
+    r = client.post("/api/v1/runs", files=[("files", ("generation_config.json", json.dumps(raw).encode(), "application/json"))])
+    assert r.status_code == 422 and "unknown.sql" in r.json()["message"]
     r = client.post("/api/v1/runs", files=[("files", ("notes.txt", b"hello", "text/plain"))])
     assert r.status_code == 422 and "generation config" in r.json()["message"]
     assert client.get("/").status_code == 200 and "Upload" in client.get("/").text
+
+
+@pytest.mark.parametrize("pack", PACKS)
+def test_the_config_alone_is_enough_for_a_sample_pack(client, samples, pack):
+    config = samples.read_bytes(f"03_sample_packs/{PACKS[pack]}/input/generation_config.json")
+    r = client.post("/api/v1/runs", files=[("files", ("generation_config.json", config, "application/json"))])
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "PASS" and any("no schema uploaded" in n for n in r.json()["notes"])

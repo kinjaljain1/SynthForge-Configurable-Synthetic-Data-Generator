@@ -6,6 +6,7 @@ optionally a profile file. A .zip holding these files works too. What each file 
 worked out from its content, so the names don't matter:
 
     config    JSON with the generation config's keys (seed, volume, defects, schema, ...)
+              (on its own is enough when its schema.path is in the repo or the organisers' samples)
     profile   JSON with profile_id and quality_mix
     schema    anything else; its format is detected by stage 1 (converters.detect_format)
 
@@ -110,9 +111,13 @@ def choose_schema(config: dict[str, Any], others: list[UploadedFile]) -> tuple[U
         except Exception:
             continue
     if not readable:
+        found = find_known_schema(str((config.get("schema") or {}).get("path") or ""))
+        if found is not None:
+            return found, detect_format(found.text, found.name)
         hint = f" ({wanted})" if wanted else ""
-        raise UploadError(f"no schema file among the uploaded files: upload the schema the config uses{hint} "
-                          "as SQL, JSON Schema, OpenAPI, a CSV data dictionary or canonical JSON")
+        raise UploadError(f"no schema file among the uploaded files, and {wanted or 'the schema'} is not one we have: "
+                          f"upload the schema the config uses{hint} as SQL, JSON Schema, OpenAPI, a CSV data "
+                          "dictionary or canonical JSON")
     for f, fmt in readable:
         if wanted and f.name == wanted:
             return f, fmt
@@ -122,12 +127,32 @@ def choose_schema(config: dict[str, Any], others: list[UploadedFile]) -> tuple[U
                       f"{wanted or 'what the config names'}; upload only the one to use")
 
 
+def find_known_schema(path: str) -> UploadedFile | None:
+    """The config's schema.path when no schema was uploaded: looked up from the current folder and
+    the repo (and every folder above), then inside the organisers' sample package."""
+    if not path:
+        return None
+    for base in [Path.cwd(), *Path.cwd().parents, *Path(__file__).resolve().parents]:
+        candidate = base / path
+        if candidate.is_file():
+            return UploadedFile(candidate.name, candidate.read_bytes())
+    from ..samples import SampleFiles
+    samples = SampleFiles.locate(Path(__file__).resolve().parent)
+    if samples is not None:
+        try:
+            return UploadedFile(Path(path).name, samples.read_bytes(path))
+        except (FileNotFoundError, KeyError):
+            return None
+    return None
+
+
 def generate_from_upload(files: list[UploadedFile], root: Path, formats: list[str] | None = None) -> RunOutcome:
     started = time.monotonic()
     files = unpack(files)
     config_file, profile_file, others = sort_files(files)
     raw = _json(config_file)
     schema_file, fmt = choose_schema(raw, others)
+    uploaded_names = {f.name for f in files}
     schema = convert_text(schema_file.text, fmt, filename=schema_file.name).schema
     run_id = "run_" + uuid.uuid4().hex[:12]
     folder = root / run_id
@@ -136,6 +161,8 @@ def generate_from_upload(files: list[UploadedFile], root: Path, formats: list[st
     for f in (config_file, schema_file, *( [profile_file] if profile_file else [])):
         (folder / "input" / f.name).write_bytes(f.data)
     notes: list[str] = []
+    if schema_file.name not in uploaded_names:
+        notes.append(f"no schema uploaded: used {schema_file.name}, the schema the config names, from the sample data")
     profile: Profile | None = None
     if profile_file is not None:
         profile = Profile.from_dict(_json(profile_file), profile_file.name)
