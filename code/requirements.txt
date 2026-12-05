@@ -1,0 +1,7 @@
+# Stage 1: schema converters
+pydantic==2.13.5
+sqlglot==30.37.0
+PyYAML==6.0.3
+
+# Tests (the organisers run them inside the Docker image, offline)
+pytest==9.1.1

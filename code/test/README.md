@@ -1,4 +1,22 @@
-## Delete this file — put your test code here instead.
+# Tests
 
-A test directory that still only contains this placeholder file scores
-zero on the "tests_present" check, same as having no test directory at all.
+Run from the repo root (or from any folder):
+
+```bash
+pip install -r code/requirements.txt
+python -m pytest -q
+```
+
+| File | What it checks |
+| --- | --- |
+| `test_samples_vs_reference.py` | **The answer key.** Each organiser sample converted from its native format gives the organisers' own canonical file, apart from the known gaps |
+| `test_sql_ddl_converter.py`, `test_json_schema_converter.py`, `test_openapi_converter.py`, `test_csv_dictionary_converter.py`, `test_canonical_json_converter.py` | Each converter on small examples written in the test |
+| `test_rule_text.py` | Rules written as text ("Required for STUDENT, empty otherwise") |
+| `test_conventions.py` | The tidy-ups every converter's output gets |
+| `test_canonical_model.py` | The common format accepts the organisers' files and rejects broken ones |
+| `test_converter_registry.py` | The right converter is picked for each file |
+| `test_synthforge_cli.py` | The command line |
+
+The sample tests read `docs/Data and FAQs/UC08_SynthForge_Sample_Data.zip` in place
+(it is never unpacked or changed). If the zip isn't found they are skipped; set
+`SYNTHFORGE_SAMPLES` to point at the zip or an unzipped copy.
