@@ -162,9 +162,11 @@ def broken_foreign_key(row, f: FieldSpec, mutator, rule, rng, **_) -> Change | N
     return None
 
 
-def inconsistent(row, f: FieldSpec | None, mutator, rule, rng, **_) -> Change | None:
-    """Break one schema rule while every field stays valid on its own."""
+def inconsistent(row, f: FieldSpec | None, mutator, rule, rng, params=None, **_) -> Change | None:
+    """Break one schema rule while every field stays valid on its own. A compare rule on timestamps
+    moves one side to within params["within_minutes"] of the other (3 days unless given)."""
     schema_rule: Rule = mutator.schema_rule(rule.schema_rule)
+    near = int(float((params or {})["within_minutes"]) * 60) if (params or {}).get("within_minutes") else None
     entity = mutator.schema.entity(schema_rule.entity)
     fields = {x.name: x for x in entity.fields}
     p = schema_rule.params
@@ -175,7 +177,7 @@ def inconsistent(row, f: FieldSpec | None, mutator, rule, rng, **_) -> Change | 
             return None
         wanted = NEGATE[p["operator"]]
         for moving, other, op in ((left, right, wanted), (right, left, flip(wanted))):
-            value = value_satisfying(moving, op, row[other.name], other.type, rng)
+            value = value_satisfying(moving, op, row[other.name], other.type, rng, near)
             if value is not None and value != row[moving.name]:
                 original, row[moving.name] = row[moving.name], value
                 return Change(moving.name, original, value, schema_rule.params.get("description", "") or _describe(schema_rule))

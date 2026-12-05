@@ -3,6 +3,11 @@
 
     ledger_id, pack_id, config_rule_id, case_class, defect_id, entity, record_ref, record_position,
     field, original_value, injected_value, expected_check, notes
+
+In a dataset the position is the record's 1-based place in its entity. In an event stream
+(pipeline mode) it is file:line, and a batch-level entry (a missing batch, a volume spike...)
+has no position: its record_ref is the batch's checkpoint id, matched with the validator's
+batch finding of that checkpoint.
 """
 from __future__ import annotations
 
@@ -31,15 +36,19 @@ class LedgerEntry:
     expected_check: str = ""
     notes: str = ""
     row_id: int | None = None            # id() of the row object, to find its final position
-    record_position: int | None = None   # filled in once every change is made
+    record_position: int | str | None = None   # filled in once every change is made (file:line in a stream)
     ledger_id: str = ""
+
+
+BATCH_CHECKS = ("checkpoint_continuity", "volume_profile", "distribution_drift", "timestamp_continuity")
 
 
 @dataclass
 class Reconciliation:
-    """The ledger's bad entries against the validator's findings (entity, position, check)."""
-    expected: set[tuple[str, int, str]] = field(default_factory=set)
-    found: set[tuple[str, int, str]] = field(default_factory=set)
+    """The ledger's entries against the validator's findings: (entity, position, check) for a
+    bad record; (entity, checkpoint id, check) for a stream's batch-level entry."""
+    expected: set[tuple[str, Any, str]] = field(default_factory=set)
+    found: set[tuple[str, Any, str]] = field(default_factory=set)
 
     @property
     def missing(self) -> set:
@@ -88,7 +97,14 @@ def write_ledger(entries: list[LedgerEntry], path: str | Path, pack_id: str) -> 
 
 
 def reconcile(entries: list[LedgerEntry], findings) -> Reconciliation:
-    expected = {(e.entity, e.record_position, e.expected_check) for e in entries
-                if e.case_class == "bad" and e.expected_check not in ("none", "") and e.record_position}
-    found = {(f.entity, f.position, f.check) for f in findings if f.position}
+    expected = set()
+    for e in entries:
+        if e.expected_check in ("none", ""):
+            continue
+        if e.record_position and e.case_class == "bad":
+            expected.add((e.entity, e.record_position, e.expected_check))
+        elif not e.record_position and e.expected_check in BATCH_CHECKS:      # a batch: missing, spike, gap, shift
+            expected.add((e.entity, e.record_ref, e.expected_check))
+    found = {(f.entity, f.position or getattr(f, "ref", None), f.check) for f in findings
+             if f.position or getattr(f, "ref", None)}
     return Reconciliation(expected, found)
