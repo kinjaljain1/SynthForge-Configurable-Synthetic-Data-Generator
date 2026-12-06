@@ -114,7 +114,7 @@ the ledger in both directions: a ledger entry nobody detected is reported as a m
 ledger entry as an unexplained finding. A run passes only when both lists are empty.
 
 ## Architecture
-See the [workflow chart](artifacts/arch/) or download the [chart and explanation (PDF)](artifacts/arch/synthforge-architecture.pdf).
+See the [architecture diagram](artifacts/arch/architecture_diagram.png.png).
 
 The wizard is a single page of plain HTML, CSS and JavaScript that the FastAPI backend serves at `/`; it keeps every
 input in the browser and sends one request at the review step. The backend translates that request (or the uploaded
