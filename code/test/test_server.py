@@ -430,3 +430,22 @@ def test_what_counts_as_asking_for_defects_or_anomalies():
     assert anomaly_requests({"boundary_cases": [{}, {}]}) == ["boundary_cases (2)"]
     assert anomaly_requests({"quality_mix": {"entities": {"orders": {"anomaly_pct": 2}}}}) == \
         ["quality_mix.entities.orders.anomaly_pct 2"]
+
+
+ALL_FORMATS = ["csv", "json", "jsonl", "xml", "xlsx", "parquet", "sql_insert"]   # the wizard's "Select all"
+
+
+def test_the_wizard_can_ask_for_every_output_format(client):
+    body = _request(_browser_retail(), [])
+    body["generation_config"]["output_formats"] = ALL_FORMATS
+    job = _run(client, body)
+    names = {a["name"] for a in job["artifacts"]}
+    assert {"dataset_csv.zip", "dataset_json.zip", "dataset_jsonl.zip", "dataset_xml.zip", "dataset_parquet.zip",
+            "retail_orders.xlsx", "retail_orders_inserts.sql"} <= names, names
+
+
+def test_an_upload_can_ask_for_every_output_format(client, samples):
+    r = client.post("/api/v1/runs", files=_upload(samples, PACKS["P05"]), data={"formats": ",".join(ALL_FORMATS)})
+    assert r.status_code == 200 and r.json()["status"] == "PASS", r.text
+    written = {f["path"].split("/")[1] for f in r.json()["files"] if f["path"].startswith("data/")}
+    assert written == set(ALL_FORMATS), written
